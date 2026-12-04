@@ -143,9 +143,12 @@ public class WifiScannerPlugin extends Plugin {
                     reachable = true;
                     break;
                 } catch (ConnectException refused) {
-                    // Host actively sent TCP RST -> device is ONLINE!
-                    reachable = true;
-                    break;
+                    // Only count true TCP RST (ECONNREFUSED), never EHOSTUNREACH / ENETUNREACH
+                    String msg = refused.getMessage();
+                    if (msg != null && (msg.contains("ECONNREFUSED") || msg.toLowerCase().contains("connection refused"))) {
+                        reachable = true;
+                        break;
+                    }
                 } catch (Exception ignored) {
                 }
             }

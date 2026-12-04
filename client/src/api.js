@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'wifi_guard_native_v2';
+const STORAGE_KEY = 'wifi_guard_native_v3';
 
 const OUI_VENDORS = {
   'A4:83:E7': 'Apple, Inc.',
