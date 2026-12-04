@@ -1,0 +1,8 @@
+{
+  "appId": "com.wifiguard.app",
+  "appName": "WiFi Guard",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
