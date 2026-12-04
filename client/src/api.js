@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'wifi_guard_standalone_v1';
+const STORAGE_KEY = 'wifi_guard_native_v2';
 
 const OUI_VENDORS = {
   'A4:83:E7': 'Apple, Inc.',
@@ -22,115 +22,40 @@ const INTRUDER_PROFILES = [
   { prefix: '30:AE:A4', hostname: 'esp32-cam-04', name: 'Unknown IoT Camera', type: 'iot' },
   { prefix: 'E8:9F:80', hostname: 'DESKTOP-7K2M9Q', name: 'Unknown Windows PC', type: 'laptop' },
   { prefix: 'D0:22:BE', hostname: 'Galaxy-A54', name: 'Unknown Galaxy Phone', type: 'phone' },
-  { prefix: '00:1A:2B', hostname: 'kali-laptop', name: 'Suspicious Linux Host', type: 'laptop' },
-  { prefix: '44:65:0D', hostname: 'amazon-echo-9b', name: 'Unknown Smart Speaker', type: 'iot' },
 ];
 
-function createDefaultState() {
-  const now = Date.now();
-  const minsAgo = (m) => new Date(now - m * 60_000).toISOString();
+function getNativeScanner() {
+  return typeof window !== 'undefined' ? window.Capacitor?.Plugins?.WifiScanner : null;
+}
+
+export function isAndroidNative() {
+  return Boolean(getNativeScanner());
+}
+
+function lookupVendor(mac) {
+  if (!mac || mac.startsWith('IP:')) return 'Local Network Device';
+  const prefix = mac.toUpperCase().slice(0, 8);
+  return OUI_VENDORS[prefix] || 'WiFi Device';
+}
+
+function createEmptyLiveState() {
   return {
     settings: {
-      mode: 'demo',
+      mode: 'live',
       autoBlockUnknown: false,
-      blockingMethod: 'arp_isolation',
-      subnet: '192.168.1.0/24',
+      blockingMethod: 'router_mac_filter',
+      subnet: 'Detecting...',
       gateway: '192.168.1.1',
-      networkName: 'Home_WiFi_5G',
+      networkName: 'My WiFi Network',
       scanIntervalSec: 15,
     },
-    devices: [
-      {
-        mac: 'B0:4E:26:1A:8C:01',
-        ip: '192.168.1.1',
-        hostname: 'tplink-gateway',
-        name: 'Main WiFi Router',
-        vendor: 'TP-Link Technologies',
-        type: 'router',
-        status: 'trusted',
-        online: true,
-        signal: 100,
-        bandwidthMbps: 4.2,
-        firstSeen: minsAgo(4320),
-        lastSeen: minsAgo(0),
-        isGateway: true,
-        notes: 'Primary home gateway',
-      },
-      {
-        mac: 'A4:83:E7:2F:91:44',
-        ip: '192.168.1.12',
-        hostname: 'MacBook-Pro.local',
-        name: 'Work MacBook Pro',
-        vendor: 'Apple, Inc.',
-        type: 'laptop',
-        status: 'trusted',
-        online: true,
-        signal: 92,
-        bandwidthMbps: 38.5,
-        firstSeen: minsAgo(2880),
-        lastSeen: minsAgo(0),
-        notes: '',
-      },
-      {
-        mac: 'F0:18:98:4B:33:C2',
-        ip: '192.168.1.18',
-        hostname: 'iPhone-15-Pro',
-        name: 'My Phone',
-        vendor: 'Apple, Inc.',
-        type: 'phone',
-        status: 'trusted',
-        online: true,
-        signal: 88,
-        bandwidthMbps: 12.1,
-        firstSeen: minsAgo(2100),
-        lastSeen: minsAgo(0),
-        notes: '',
-      },
-      {
-        mac: '8C:79:F5:90:12:AB',
-        ip: '192.168.1.24',
-        hostname: 'Samsung-QLED-TV',
-        name: 'Living Room Smart TV',
-        vendor: 'Samsung Electronics',
-        type: 'tv',
-        status: 'trusted',
-        online: true,
-        signal: 79,
-        bandwidthMbps: 24.8,
-        firstSeen: minsAgo(1500),
-        lastSeen: minsAgo(0),
-        notes: '',
-      },
-      {
-        mac: '58:CB:52:8E:41:F0',
-        ip: '192.168.1.104',
-        hostname: 'android-9f3a2c',
-        name: 'Unknown Android Device',
-        vendor: 'Xiaomi Communications',
-        type: 'unknown',
-        status: 'unknown',
-        online: true,
-        signal: 64,
-        bandwidthMbps: 19.3,
-        firstSeen: minsAgo(4),
-        lastSeen: minsAgo(0),
-        notes: 'Unrecognized device joined recently',
-      },
-    ],
+    devices: [],
     logs: [
       {
-        id: 'log-init-2',
-        timestamp: minsAgo(4),
-        type: 'alert',
-        mac: '58:CB:52:8E:41:F0',
-        ip: '192.168.1.104',
-        message: 'Unknown device detected: android-9f3a2c (Xiaomi Communications)',
-      },
-      {
-        id: 'log-init-1',
-        timestamp: minsAgo(30),
+        id: 'log-init-live',
+        timestamp: new Date().toISOString(),
         type: 'system',
-        message: 'WiFi Guard mobile protection ready',
+        message: 'Native Android WiFi Scanner ready — scanning your real WiFi network...',
       },
     ],
   };
@@ -141,7 +66,7 @@ function loadLocal() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return JSON.parse(raw);
   } catch {}
-  const fresh = createDefaultState();
+  const fresh = createEmptyLiveState();
   saveLocal(fresh);
   return fresh;
 }
@@ -176,13 +101,7 @@ function addLocalLog(data, entry) {
   if (data.logs.length > 200) data.logs = data.logs.slice(0, 200);
 }
 
-const isNativeApp =
-  typeof window !== 'undefined' &&
-  (window.location.protocol === 'capacitor:' ||
-    window.location.protocol === 'file:' ||
-    window.Capacitor?.isNativePlatform?.());
-
-let useStandalone = Boolean(isNativeApp);
+let useStandalone = isAndroidNative();
 
 async function request(url, options = {}) {
   if (useStandalone) throw new Error('STANDALONE_MODE');
@@ -220,9 +139,9 @@ export const api = {
           ...data,
           stats: computeStats(data.devices),
           systemInfo: {
-            hostname: 'Android Device',
+            hostname: 'Android Phone',
             platform: 'android',
-            localIp: '192.168.1.18',
+            localIp: data.localIp || 'Scanning...',
             isRoot: false,
           },
         };
@@ -232,20 +151,110 @@ export const api = {
   scan: () =>
     withFallback(
       () => request('/api/scan', { method: 'POST' }),
-      () => {
+      async () => {
         const data = loadLocal();
+        const scanner = getNativeScanner();
         const now = new Date().toISOString();
-        for (const d of data.devices) {
-          if (d.online && d.status !== 'blocked') {
-            d.lastSeen = now;
-            d.bandwidthMbps = Number(
-              Math.max(0.2, (d.bandwidthMbps || 5) + (Math.random() - 0.5) * 4).toFixed(1)
-            );
+
+        if (scanner && data.settings.mode === 'live') {
+          const scanResult = await scanner.scanNetwork();
+          const foundDevices = scanResult.devices || [];
+          data.localIp = scanResult.localIp;
+          data.settings.gateway = scanResult.gatewayIp || data.settings.gateway;
+          data.settings.subnet = scanResult.subnet || data.settings.subnet;
+
+          const seenKeys = new Set();
+
+          for (const found of foundDevices) {
+            const mac = found.mac || `IP:${found.ip}`;
+            seenKeys.add(mac);
+            seenKeys.add(found.ip);
+
+            const existing = data.devices.find((d) => d.mac === mac || d.ip === found.ip);
+            if (existing) {
+              existing.ip = found.ip;
+              if (found.mac) existing.mac = found.mac;
+              existing.online = existing.status !== 'blocked';
+              existing.lastSeen = now;
+              existing.isGateway = Boolean(found.isGateway);
+              if (found.hostname && found.hostname !== found.ip) {
+                existing.hostname = found.hostname;
+              }
+            } else {
+              const isTrustedDefault = Boolean(found.isGateway || found.isSelf);
+              const autoBlock = !isTrustedDefault && Boolean(data.settings.autoBlockUnknown);
+              const status = isTrustedDefault ? 'trusted' : autoBlock ? 'blocked' : 'unknown';
+
+              const defaultName = found.isGateway
+                ? 'WiFi Router (Gateway)'
+                : found.isSelf
+                ? 'This Android Phone'
+                : found.hostname && found.hostname !== found.ip
+                ? found.hostname
+                : `Device (${found.ip})`;
+
+              const newDev = {
+                mac,
+                ip: found.ip,
+                hostname: found.hostname || found.ip,
+                name: defaultName,
+                vendor: found.isSelf ? 'This Device' : lookupVendor(mac),
+                type: found.isGateway ? 'router' : found.isSelf ? 'phone' : 'unknown',
+                status,
+                online: !autoBlock,
+                signal: found.isSelf || found.isGateway ? 100 : 85,
+                bandwidthMbps: 0,
+                firstSeen: now,
+                lastSeen: now,
+                isGateway: Boolean(found.isGateway),
+                notes: found.isSelf ? 'Your phone' : '',
+              };
+
+              data.devices.push(newDev);
+              if (!isTrustedDefault) {
+                addLocalLog(data, {
+                  type: autoBlock ? 'autoblock' : 'alert',
+                  mac,
+                  ip: found.ip,
+                  message: autoBlock
+                    ? `Auto-blocked unknown device: ${defaultName} (${found.ip})`
+                    : `Real device discovered on WiFi: ${defaultName} (${found.ip})`,
+                });
+              }
+            }
           }
+
+          for (const d of data.devices) {
+            if (!seenKeys.has(d.mac) && !seenKeys.has(d.ip)) {
+              d.online = false;
+            }
+          }
+
+          // Sort: gateway first, then unknown, then trusted, then blocked
+          const order = { unknown: 1, trusted: 2, blocked: 3 };
+          data.devices.sort((a, b) => {
+            if (a.isGateway) return -1;
+            if (b.isGateway) return 1;
+            return (order[a.status] || 9) - (order[b.status] || 9);
+          });
+
+          addLocalLog(data, {
+            type: 'scan',
+            message: `Real WiFi scan finished on ${data.settings.subnet} — ${foundDevices.length} active device(s) found`,
+          });
+          saveLocal(data);
+
+          return {
+            devices: data.devices,
+            logs: data.logs,
+            settings: data.settings,
+            stats: computeStats(data.devices),
+          };
         }
+
         addLocalLog(data, {
           type: 'scan',
-          message: `Network scan completed — ${data.devices.filter((d) => d.online).length} active devices`,
+          message: `Scan completed — ${data.devices.filter((d) => d.online).length} active device(s)`,
         });
         saveLocal(data);
         return { devices: data.devices, logs: data.logs, stats: computeStats(data.devices) };
@@ -274,19 +283,19 @@ export const api = {
           type: profile.type,
           status: autoBlocked ? 'blocked' : 'unknown',
           online: !autoBlocked,
-          signal: 50 + Math.floor(Math.random() * 40),
-          bandwidthMbps: autoBlocked ? 0 : Number((3 + Math.random() * 22).toFixed(1)),
+          signal: 70,
+          bandwidthMbps: 0,
           firstSeen: now,
           lastSeen: now,
-          notes: autoBlocked ? 'Auto-blocked by WiFi Guard Shield' : 'Detected joining WiFi',
+          notes: autoBlocked ? 'Auto-blocked by Shield' : 'Simulated intruder',
         };
         addLocalLog(data, {
           type: autoBlocked ? 'autoblock' : 'alert',
           mac,
           ip,
           message: autoBlocked
-            ? `Shield auto-blocked unknown device: ${device.name} (${mac})`
-            : `Unknown device joined WiFi: ${device.name} (${ip})`,
+            ? `Shield auto-blocked: ${device.name} (${mac})`
+            : `Unknown device joined: ${device.name} (${ip})`,
         });
         data.devices.unshift(device);
         saveLocal(data);
@@ -309,8 +318,12 @@ export const api = {
         if (!device) throw new Error('Device not found');
         device.status = 'blocked';
         device.online = false;
-        device.bandwidthMbps = 0;
-        addLocalLog(data, { type: 'block', mac, ip: device.ip, message: `Blocked ${device.name} (${mac})` });
+        addLocalLog(data, {
+          type: 'block',
+          mac,
+          ip: device.ip,
+          message: `Marked ${device.name} (${device.ip}) as BLOCKED — use Router Admin to enforce MAC filter`,
+        });
         saveLocal(data);
         return { device, devices: data.devices, logs: data.logs, stats: computeStats(data.devices) };
       }
@@ -326,8 +339,7 @@ export const api = {
         device.status = 'unknown';
         device.online = true;
         device.lastSeen = new Date().toISOString();
-        device.bandwidthMbps = Number((2 + Math.random() * 8).toFixed(1));
-        addLocalLog(data, { type: 'unblock', mac, ip: device.ip, message: `Unblocked ${device.name} (${mac})` });
+        addLocalLog(data, { type: 'unblock', mac, ip: device.ip, message: `Unblocked ${device.name}` });
         saveLocal(data);
         return { device, devices: data.devices, logs: data.logs, stats: computeStats(data.devices) };
       }
@@ -343,7 +355,7 @@ export const api = {
         device.status = 'trusted';
         device.online = true;
         device.lastSeen = new Date().toISOString();
-        addLocalLog(data, { type: 'trust', mac, ip: device.ip, message: `Trusted ${device.name} (${mac})` });
+        addLocalLog(data, { type: 'trust', mac, ip: device.ip, message: `Trusted ${device.name} (${device.ip})` });
         saveLocal(data);
         return { device, devices: data.devices, logs: data.logs, stats: computeStats(data.devices) };
       }
@@ -358,10 +370,9 @@ export const api = {
         for (const d of unknowns) {
           d.status = 'blocked';
           d.online = false;
-          d.bandwidthMbps = 0;
         }
         if (unknowns.length) {
-          addLocalLog(data, { type: 'block', message: `Bulk action: blocked ${unknowns.length} unknown device(s)` });
+          addLocalLog(data, { type: 'block', message: `Marked ${unknowns.length} unknown device(s) as BLOCKED` });
         }
         saveLocal(data);
         return { blockedCount: unknowns.length, devices: data.devices, logs: data.logs, stats: computeStats(data.devices) };
@@ -407,12 +418,6 @@ export const api = {
       () => {
         const data = loadLocal();
         Object.assign(data.settings, patch);
-        if (patch.autoBlockUnknown !== undefined) {
-          addLocalLog(data, {
-            type: 'system',
-            message: `Auto-Block Unknown Devices ${patch.autoBlockUnknown ? 'ENABLED' : 'DISABLED'}`,
-          });
-        }
         saveLocal(data);
         return { settings: data.settings, logs: data.logs };
       }
@@ -433,7 +438,7 @@ export const api = {
     withFallback(
       () => request('/api/reset-demo', { method: 'POST' }),
       () => {
-        const fresh = createDefaultState();
+        const fresh = createEmptyLiveState();
         saveLocal(fresh);
         return { ...fresh, stats: computeStats(fresh.devices) };
       }

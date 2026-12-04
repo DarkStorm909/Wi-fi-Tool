@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import { api } from './api.js';
+import { api, isAndroidNative } from './api.js';
 import { StatsCards } from './components/StatsCards.jsx';
 import { DeviceList } from './components/DeviceList.jsx';
 import { DeviceModal } from './components/DeviceModal.jsx';
@@ -44,8 +44,20 @@ export default function App() {
   }, [showToast]);
 
   useEffect(() => {
-    loadState();
-  }, [loadState]);
+    loadState().then(() => {
+      if (isAndroidNative()) {
+        setScanning(true);
+        api
+          .scan()
+          .then((res) => {
+            setState((prev) => (prev ? { ...prev, ...res } : prev));
+            showToast('Real WiFi scan completed', 'success');
+          })
+          .catch((err) => showToast(err.message, 'error'))
+          .finally(() => setScanning(false));
+      }
+    });
+  }, [loadState, showToast]);
 
   const handleScan = async () => {
     setScanning(true);
@@ -255,6 +267,17 @@ export default function App() {
                 <UserPlus className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Simulate Intruder</span>
               </button>
+            )}
+
+            {settings.mode === 'live' && settings.gateway && (
+              <a
+                href={`http://${settings.gateway}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors"
+              >
+                Router Admin
+              </a>
             )}
 
             <button
