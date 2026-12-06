@@ -79,6 +79,20 @@ function saveLocal(data) {
   } catch {}
 }
 
+function numeric(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(String(value).replace(/[^0-9.-]/g, ''));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function firstNumeric(object, keys) {
+  for (const key of keys) {
+    const value = numeric(object?.[key]);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
 function computeStats(devices) {
   const total = devices.length;
   const online = devices.filter((d) => d.online && d.status !== 'blocked').length;
@@ -281,6 +295,23 @@ export const api = {
     });
   },
 
+  setSpeedLimit: async (device, downloadMbps, uploadMbps) => {
+    const scanner = getNativeScanner();
+    if (!scanner) throw new Error('Router speed limiting is available in the Android app');
+    if (!device?.ip) throw new Error('This device has no router-reported IP address');
+    const down = Number(downloadMbps);
+    const up = Number(uploadMbps);
+    if (!(down > 0) || !(up > 0)) throw new Error('Download and upload limits must both be greater than zero');
+    const data = loadLocal();
+    return scanner.openRouterConsole({
+      gateway: data.settings.gateway || '192.168.128.1',
+      action: 'limit',
+      ip: device.ip,
+      downloadKbps: Math.round(down * 1000),
+      uploadKbps: Math.round(up * 1000),
+    });
+  },
+
   importRouterClients: async () => {
     const scanner = getNativeScanner();
     if (!scanner) throw new Error('Router import is available in the Android app');
@@ -293,10 +324,25 @@ export const api = {
     const now = new Date(result.importedAt).toISOString();
     const previousByMac = new Map(data.devices.map((device) => [device.mac, device]));
     const blockedMacs = new Set((result.blockedMacs || []).map((mac) => String(mac).toUpperCase()));
+    const statsByMac = new Map((result.clientStats || []).map((item) => [String(item.mac || '').toUpperCase(), item]));
     data.devices = (result.clients || []).map((client) => {
       const mac = String(client.mac || '').toUpperCase();
       const previous = previousByMac.get(mac);
       const routerBlocked = blockedMacs.has(mac);
+      const liveStats = statsByMac.get(mac) || {};
+      const rxBytes = firstNumeric(liveStats, ['rx_bytes', 'download_bytes', 'realtime_rx_bytes']);
+      const txBytes = firstNumeric(liveStats, ['tx_bytes', 'upload_bytes', 'realtime_tx_bytes']);
+      const rxRate = firstNumeric(liveStats, ['rx_rate', 'download_speed']);
+      const txRate = firstNumeric(liveStats, ['tx_rate', 'upload_speed']);
+      const usageBytes = rxBytes !== null || txBytes !== null ? (rxBytes || 0) + (txBytes || 0) : null;
+      const today = new Date().toISOString().slice(0, 10);
+      const dailyUsageBaselineBytes = usageBytes === null
+        ? null
+        : previous?.dailyUsageDate === today && previous?.dailyUsageBaselineBytes !== null
+        ? Math.min(previous.dailyUsageBaselineBytes, usageBytes)
+        : usageBytes;
+      const dailyUsedBytes = usageBytes === null ? null : Math.max(0, usageBytes - dailyUsageBaselineBytes);
+      const dailyLimitMB = previous?.dailyLimitMB || null;
       return {
         mac,
         ip: client.ip || '',
@@ -306,8 +352,19 @@ export const api = {
         type: previous?.type || 'unknown',
         status: routerBlocked ? 'blocked' : previous?.status === 'trusted' ? 'trusted' : 'unknown',
         online: !routerBlocked,
-        signal: 0,
-        bandwidthMbps: 0,
+        signal: null,
+        bandwidthMbps: rxRate !== null || txRate !== null ? Number((((rxRate || 0) + (txRate || 0)) * 8 / 1_000_000).toFixed(2)) : null,
+        downloadMbps: rxRate !== null ? Number((rxRate * 8 / 1_000_000).toFixed(2)) : null,
+        uploadMbps: txRate !== null ? Number((txRate * 8 / 1_000_000).toFixed(2)) : null,
+        usageBytes,
+        dailyUsageDate: today,
+        dailyUsageBaselineBytes,
+        dailyUsedBytes,
+        dailyLimitMB,
+        quotaExceeded: dailyUsedBytes !== null && dailyLimitMB ? dailyUsedBytes >= dailyLimitMB * 1024 * 1024 : false,
+        downloadLimitMbps: previous?.downloadLimitMbps || null,
+        uploadLimitMbps: previous?.uploadLimitMbps || null,
+        connectionSeconds: firstNumeric(liveStats, ['connect_time']),
         firstSeen: previous?.firstSeen || now,
         lastSeen: now,
         isGateway: false,
@@ -329,6 +386,20 @@ export const api = {
       source: result.source,
       count: connectedCount,
     };
+    const rawRouterStats = result.routerStats || {};
+    const monthlyRx = numeric(rawRouterStats.monthly_rx_bytes);
+    const monthlyTx = numeric(rawRouterStats.monthly_tx_bytes);
+    const realtimeRx = numeric(rawRouterStats.realtime_rx_thrpt);
+    const realtimeTx = numeric(rawRouterStats.realtime_tx_thrpt);
+    data.routerTraffic = {
+      syncedAt: result.trafficAt || 0,
+      monthlyDownloadBytes: monthlyRx,
+      monthlyUploadBytes: monthlyTx,
+      totalMonthlyBytes: monthlyRx !== null || monthlyTx !== null ? (monthlyRx || 0) + (monthlyTx || 0) : null,
+      downloadMbps: realtimeRx !== null ? Number((realtimeRx * 8 / 1_000_000).toFixed(2)) : null,
+      uploadMbps: realtimeTx !== null ? Number((realtimeTx * 8 / 1_000_000).toFixed(2)) : null,
+      perDeviceUsageSupported: Boolean(result.perDeviceUsageSupported),
+    };
     data.settings.deviceSource = 'router';
     addLocalLog(data, {
       type: 'scan',
@@ -340,6 +411,7 @@ export const api = {
       logs: data.logs,
       settings: data.settings,
       routerImport: data.routerImport,
+      routerTraffic: data.routerTraffic,
       stats: computeStats(data.devices),
     };
   },

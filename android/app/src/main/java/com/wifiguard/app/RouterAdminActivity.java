@@ -27,7 +27,11 @@ public class RouterAdminActivity extends Activity {
     private WebView webView;
     private ProgressBar progress;
     private TextView status;
+    private String actionType = "";
     private String actionMac = "";
+    private String actionIp = "";
+    private int downloadKbps = 0;
+    private int uploadKbps = 0;
     private Button routerActionButton;
 
     @Override
@@ -41,7 +45,19 @@ public class RouterAdminActivity extends Activity {
         String requestedMac = getIntent().getStringExtra("mac");
         if ("block".equals(getIntent().getStringExtra("action")) && requestedMac != null
                 && requestedMac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
+            actionType = "block";
             actionMac = requestedMac.toUpperCase();
+        } else if ("limit".equals(getIntent().getStringExtra("action"))) {
+            String requestedIp = getIntent().getStringExtra("ip");
+            int requestedDown = getIntent().getIntExtra("downloadKbps", 0);
+            int requestedUp = getIntent().getIntExtra("uploadKbps", 0);
+            if (requestedIp != null && requestedIp.matches("^(\\d{1,3}\\.){3}\\d{1,3}$")
+                    && requestedDown > 0 && requestedUp > 0) {
+                actionType = "limit";
+                actionIp = requestedIp;
+                downloadKbps = requestedDown;
+                uploadKbps = requestedUp;
+            }
         }
 
         LinearLayout root = new LinearLayout(this);
@@ -49,9 +65,11 @@ public class RouterAdminActivity extends Activity {
         root.setBackgroundColor(Color.rgb(15, 23, 42));
 
         TextView instructions = new TextView(this);
-        instructions.setText(actionMac.isEmpty()
-                ? "1. Log in  2. Open Connected Devices  3. Tap IMPORT VISIBLE CLIENTS"
-                : "Log in if requested, then tap the red button to add this MAC to the router blacklist.");
+        instructions.setText("block".equals(actionType)
+                ? "Log in if requested, then tap the red button to add this MAC to the router blacklist."
+                : "limit".equals(actionType)
+                ? "Log in if requested, then tap the blue button to apply a real router speed cap."
+                : "1. Log in  2. Open Connected Devices  3. Import clients or sync router traffic");
         instructions.setTextColor(Color.WHITE);
         instructions.setTextSize(14);
         instructions.setPadding(24, 18, 24, 12);
@@ -74,17 +92,28 @@ public class RouterAdminActivity extends Activity {
         actions.addView(reload, new LinearLayout.LayoutParams(0, -2, 1));
 
         Button importButton = new Button(this);
-        importButton.setText("IMPORT VISIBLE CLIENTS");
+        importButton.setText("IMPORT CLIENTS");
         importButton.setOnClickListener(v -> importVisibleClients());
-        actions.addView(importButton, new LinearLayout.LayoutParams(0, -2, 2));
+        actions.addView(importButton, new LinearLayout.LayoutParams(0, -2, 1));
+
+        Button syncButton = new Button(this);
+        syncButton.setText("SYNC TRAFFIC");
+        syncButton.setOnClickListener(v -> syncRouterTraffic());
+        actions.addView(syncButton, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(actions, new LinearLayout.LayoutParams(-1, -2));
 
-        if (!actionMac.isEmpty()) {
+        if (!actionType.isEmpty()) {
             routerActionButton = new Button(this);
-            routerActionButton.setText("BLOCK " + actionMac + " ON POCKET WIFI");
+            if ("block".equals(actionType)) {
+                routerActionButton.setText("BLOCK " + actionMac + " ON POCKET WIFI");
+                routerActionButton.setBackgroundColor(Color.rgb(190, 24, 93));
+                routerActionButton.setOnClickListener(v -> blockMacOnRouter());
+            } else {
+                routerActionButton.setText("APPLY " + (downloadKbps / 1000.0) + "↓ / " + (uploadKbps / 1000.0) + "↑ Mbps TO " + actionIp);
+                routerActionButton.setBackgroundColor(Color.rgb(37, 99, 235));
+                routerActionButton.setOnClickListener(v -> applySpeedLimit());
+            }
             routerActionButton.setTextColor(Color.WHITE);
-            routerActionButton.setBackgroundColor(Color.rgb(190, 24, 93));
-            routerActionButton.setOnClickListener(v -> blockMacOnRouter());
             LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
             actionParams.setMargins(16, 4, 16, 10);
             root.addView(routerActionButton, actionParams);
@@ -126,6 +155,39 @@ public class RouterAdminActivity extends Activity {
         root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         webView.loadUrl(url);
+    }
+
+    private void syncRouterTraffic() {
+        status.setText("Reading accurate traffic counters from the Pocket WiFi…");
+        String script = "(function(){" +
+                "var base='/goform/goform_get_cmd_process?isTest=false&_='+(Date.now())+'&cmd=';" +
+                "var totals='monthly_tx_bytes,monthly_rx_bytes,realtime_tx_thrpt,realtime_rx_thrpt,realtime_tx_bytes,realtime_rx_bytes,realtime_time,data_volume_limit_switch,data_volume_limit_size,data_volume_limit_unit,loginfo';" +
+                "Promise.all([fetch(base+'station_list',{credentials:'include'}).then(function(r){return r.json();})," +
+                "fetch(base+totals+'&multi_data=1',{credentials:'include'}).then(function(r){return r.json();})])" +
+                ".then(function(x){WifiGuardImport.saveTraffic(JSON.stringify(x[0].station_list||[]),JSON.stringify(x[1]||{}));})" +
+                ".catch(function(e){WifiGuardImport.importError('Traffic sync failed: '+e);});})();";
+        webView.evaluateJavascript(script, null);
+    }
+
+    private void applySpeedLimit() {
+        if (!"limit".equals(actionType)) return;
+        status.setText("Checking 601ZT speed-limit support…");
+        routerActionButton.setEnabled(false);
+        String script = "(function(){var ip='" + actionIp + "',down='" + downloadKbps + "',up='" + uploadKbps + "';" +
+                "function done(ok,msg){WifiGuardImport.speedLimitResult(ok,ip,parseInt(down),parseInt(up),msg||'');}" +
+                "function fallback(){var cmds='RateLimitEnable,RateLimitRules_0,RateLimitRules_1,RateLimitRules_2,RateLimitRules_3,RateLimitRules_4,RateLimitRules_5,RateLimitRules_6,RateLimitRules_7,RateLimitRules_8,RateLimitRules_9,loginfo';" +
+                "fetch('/goform/goform_get_cmd_process?isTest=false&multi_data=1&cmd='+cmds+'&_='+(Date.now()),{credentials:'include'}).then(function(r){return r.json();}).then(function(info){" +
+                "if(info.loginfo&&info.loginfo!=='ok'){done(false,'Router login expired. Log in and try again.');return;}" +
+                "if(typeof info.RateLimitEnable==='undefined'||info.RateLimitEnable===''){done(false,'This 601ZT firmware does not expose per-device speed limiting.');return;}" +
+                "for(var i=0;i<10;i++){var rule=String(info['RateLimitRules_'+i]||'');if(rule.split(',')[0]===ip){done(false,'A speed rule already exists for this IP. Delete it in Settings > Firewall > Rate Limit before replacing it.');return;}}" +
+                "function post(p){p.isTest='false';var token=(document.querySelector('[name=CSRFToken]')||{}).value;if(token)p.CSRFToken=token;return fetch('/goform/goform_set_cmd_process',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(p).toString()}).then(function(r){return r.json();});}" +
+                "post({goformId:'ADD_RATE_LIMIT',RateLimitEnable:'1'}).then(function(){return post({goformId:'ADD_RATE_LIMIT',ip_address:ip,download_speed:down,upload_speed:up,comment:'WiFi Guard'});}).then(function(r){done(r.result==='success'||r.result==='0',r.result==='success'||r.result==='0'?'Router confirmed the speed cap.':'Router rejected speed cap: '+r.result);}).catch(function(e){done(false,String(e));});" +
+                "}).catch(function(e){done(false,'Could not query rate-limit API: '+e);});}" +
+                "try{if(window.require){window.require(['service'],function(service){try{var info=service.getRateLimit();if(!info||typeof info.RateLimitEnable==='undefined'){fallback();return;}" +
+                "var rules=info.RateLimitRules||[];for(var i=0;i<rules.length;i++){if(String(rules[i].ip_address)===ip){done(false,'A speed rule already exists for this IP. Remove it before replacing it.');return;}}" +
+                "service.enableRateLimit({RateLimitEnable:'1'},function(er){if(!er||er.result!=='success'){done(false,'Router could not enable rate limiting.');return;}service.setRateLimit({ip_address:ip,download_speed:down,upload_speed:up,comment:'WiFi Guard'},function(r){done(r&&r.result==='success',r&&r.result==='success'?'Router confirmed the speed cap.':'Router rejected the speed cap.');},function(){done(false,'Router rejected the speed cap.');});});" +
+                "}catch(e){fallback();}},function(){fallback();});}else fallback();}catch(e){fallback();}})();";
+        webView.evaluateJavascript(script, null);
     }
 
     private void blockMacOnRouter() {
@@ -190,6 +252,61 @@ public class RouterAdminActivity extends Activity {
 
     public class ClientImportBridge {
         @JavascriptInterface
+        public void saveTraffic(String stationJson, String totalsJson) {
+            runOnUiThread(() -> {
+                try {
+                    if (stationJson == null || totalsJson == null || stationJson.length() > 262144 || totalsJson.length() > 65536) {
+                        throw new IllegalArgumentException("Router response was too large");
+                    }
+                    JSONArray stations = new JSONArray(stationJson);
+                    JSONObject totalsIn = new JSONObject(totalsJson);
+                    JSONArray clients = new JSONArray();
+                    JSONArray clientStats = new JSONArray();
+                    boolean perDeviceUsage = false;
+                    String[] counterKeys = {"rx_bytes", "tx_bytes", "download_bytes", "upload_bytes", "realtime_rx_bytes", "realtime_tx_bytes", "rx_rate", "tx_rate", "download_speed", "upload_speed"};
+                    for (int i = 0; i < stations.length(); i++) {
+                        JSONObject item = stations.optJSONObject(i);
+                        if (item == null) continue;
+                        String mac = item.optString("mac_addr", item.optString("mac", "")).toUpperCase();
+                        if (!mac.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) continue;
+                        JSONObject client = new JSONObject();
+                        client.put("mac", mac);
+                        client.put("ip", item.optString("ip_addr", item.optString("ip", "")));
+                        client.put("name", item.optString("hostname", "Connected device"));
+                        clients.put(client);
+
+                        JSONObject safeStats = new JSONObject();
+                        safeStats.put("mac", mac);
+                        safeStats.put("connect_time", item.optString("connect_time", item.optString("ctime", "")));
+                        for (String key : counterKeys) {
+                            if (item.has(key) && !item.optString(key, "").isEmpty()) {
+                                safeStats.put(key, item.optString(key));
+                                perDeviceUsage = true;
+                            }
+                        }
+                        clientStats.put(safeStats);
+                    }
+                    String[] totalKeys = {"monthly_tx_bytes", "monthly_rx_bytes", "realtime_tx_thrpt", "realtime_rx_thrpt", "realtime_tx_bytes", "realtime_rx_bytes", "realtime_time", "data_volume_limit_switch", "data_volume_limit_size", "data_volume_limit_unit"};
+                    JSONObject totals = new JSONObject();
+                    for (String key : totalKeys) totals.put(key, totalsIn.optString(key, ""));
+
+                    getSharedPreferences("wifi_guard_router", MODE_PRIVATE).edit()
+                            .putString("clients", clients.toString())
+                            .putString("clientStats", clientStats.toString())
+                            .putString("routerStats", totals.toString())
+                            .putBoolean("perDeviceUsageSupported", perDeviceUsage)
+                            .putLong("importedAt", System.currentTimeMillis())
+                            .putLong("trafficAt", System.currentTimeMillis())
+                            .apply();
+                    status.setText("Traffic synced. Router reports " + clients.length() + " clients. Per-device byte counters: " + (perDeviceUsage ? "YES" : "NO"));
+                    Toast.makeText(RouterAdminActivity.this, "Router traffic synced", Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    status.setText("Traffic sync failed: " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void saveClients(String json, String title, String pageUrl) {
             runOnUiThread(() -> {
                 try {
@@ -217,6 +334,21 @@ public class RouterAdminActivity extends Activity {
                             "Imported " + valid.length() + " connected client(s)", Toast.LENGTH_LONG).show();
                 } catch (Exception e) {
                     status.setText("Import failed: " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void speedLimitResult(boolean ok, String ip, int downKbps, int upKbps, String message) {
+            runOnUiThread(() -> {
+                if (ok) {
+                    status.setText("SPEED CAP ACTIVE: " + ip + " — " + message);
+                    routerActionButton.setText("SPEED CAP ACTIVE ON ROUTER");
+                    Toast.makeText(RouterAdminActivity.this, "Pocket WiFi confirmed speed cap", Toast.LENGTH_LONG).show();
+                } else {
+                    status.setText("SPEED CAP NOT APPLIED: " + message);
+                    routerActionButton.setEnabled(true);
+                    Toast.makeText(RouterAdminActivity.this, message, Toast.LENGTH_LONG).show();
                 }
             });
         }

@@ -19,6 +19,12 @@ import { DeviceModal } from './components/DeviceModal.jsx';
 import { ActivityLog } from './components/ActivityLog.jsx';
 import { SettingsPanel } from './components/SettingsPanel.jsx';
 
+function formatTraffic(bytes) {
+  if (bytes === null || bytes === undefined) return 'Not reported';
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
 export default function App() {
   const [state, setState] = useState(null);
   const [view, setView] = useState('dashboard'); // 'dashboard' | 'settings'
@@ -76,7 +82,13 @@ export default function App() {
     try {
       const res = await api.importRouterClients();
       setState((prev) => ({ ...prev, ...res }));
-      showToast(`Imported ${res.devices.length} router-verified connected device(s)`, 'success');
+      const exceeded = res.devices.find((device) => device.online && device.quotaExceeded);
+      if (exceeded) {
+        showToast(`${exceeded.name} reached its daily ${exceeded.dailyLimitMB} MB limit. Confirm the router block.`, 'warn');
+        await api.blockOnRouter(exceeded.mac);
+      } else {
+        showToast(`Imported ${res.devices.filter((device) => device.online).length} router-verified connected device(s)`, 'success');
+      }
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -192,9 +204,19 @@ export default function App() {
   };
 
   const handleSaveDevice = async (mac, payload) => {
+    const before = state.devices.find((device) => device.mac === mac);
     const res = await api.updateDevice(mac, payload);
     setState((prev) => ({ ...prev, devices: res.devices }));
-    showToast('Device details updated', 'success');
+
+    const speedChanged = payload.downloadLimitMbps && payload.uploadLimitMbps &&
+      (Number(payload.downloadLimitMbps) !== Number(before?.downloadLimitMbps) ||
+       Number(payload.uploadLimitMbps) !== Number(before?.uploadLimitMbps));
+    if (isAndroidNative() && speedChanged) {
+      await api.setSpeedLimit(res.device, payload.downloadLimitMbps, payload.uploadLimitMbps);
+      showToast('Tap the blue APPLY button in Router Console to activate the speed cap.', 'warn');
+    } else {
+      showToast('Device details updated', 'success');
+    }
   };
 
   const handleDeleteDevice = async (mac) => {
@@ -244,7 +266,7 @@ export default function App() {
     );
   }
 
-  const { devices, logs, settings, stats, systemInfo, routerImport } = state;
+  const { devices, logs, settings, stats, systemInfo, routerImport, routerTraffic } = state;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -375,7 +397,7 @@ export default function App() {
                 <div className="text-xs text-indigo-200/75">
                   {routerImport
                     ? `${routerImport.count} clients imported from the router at ${new Date(routerImport.importedAt).toLocaleTimeString()}.`
-                    : 'Open Router Console, log in, choose Connected Devices, then tap IMPORT VISIBLE CLIENTS.'}
+                    : 'Open Router Console, log in, then tap SYNC TRAFFIC for accurate router counters.'}
                 </div>
               </div>
             </div>
@@ -387,6 +409,16 @@ export default function App() {
                 2. Refresh List
               </button>
             </div>
+          </div>
+        )}
+
+        {isAndroidNative() && routerTraffic?.syncedAt > 0 && (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Monthly download</div><div className="text-sm font-semibold text-white mt-1">{formatTraffic(routerTraffic.monthlyDownloadBytes)}</div></div>
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Monthly upload</div><div className="text-sm font-semibold text-white mt-1">{formatTraffic(routerTraffic.monthlyUploadBytes)}</div></div>
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Current download</div><div className="text-sm font-semibold text-emerald-300 mt-1">{routerTraffic.downloadMbps === null ? 'Not reported' : `${routerTraffic.downloadMbps} Mbps`}</div></div>
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Current upload</div><div className="text-sm font-semibold text-sky-300 mt-1">{routerTraffic.uploadMbps === null ? 'Not reported' : `${routerTraffic.uploadMbps} Mbps`}</div></div>
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 col-span-2 lg:col-span-1"><div className="text-[11px] text-slate-500">Per-device counters</div><div className={`text-sm font-semibold mt-1 ${routerTraffic.perDeviceUsageSupported ? 'text-emerald-300' : 'text-amber-300'}`}>{routerTraffic.perDeviceUsageSupported ? 'Supported' : 'Not exposed by 601ZT'}</div></div>
           </div>
         )}
 

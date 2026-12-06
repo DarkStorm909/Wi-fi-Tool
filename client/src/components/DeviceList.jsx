@@ -32,6 +32,21 @@ const STATUS_BADGE = {
   blocked: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
 };
 
+function formatBytes(bytes) {
+  if (bytes === null || bytes === undefined) return 'Not reported';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatDuration(seconds) {
+  if (seconds === null || seconds === undefined) return null;
+  const value = Number(seconds);
+  if (!Number.isFinite(value)) return null;
+  if (value < 3600) return `${Math.floor(value / 60)}m connected`;
+  return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m connected`;
+}
+
 function timeAgo(iso) {
   if (!iso) return '—';
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -176,14 +191,21 @@ export function DeviceList({
                     </div>
 
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1" title="The 601ZT does not expose per-client WiFi signal strength">
                         <Signal className="w-3.5 h-3.5 text-slate-400" />
-                        {device.online ? `${device.signal}%` : '—'}
+                        Signal: {device.signal === null || device.signal === undefined ? 'Not reported' : `${device.signal}%`}
                       </span>
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1" title="Shown only when the router reports per-client throughput">
                         <Activity className="w-3.5 h-3.5 text-slate-400" />
-                        {device.online ? `${device.bandwidthMbps} Mbps` : '0 Mbps'}
+                        Speed: {device.bandwidthMbps === null || device.bandwidthMbps === undefined ? 'Not reported' : `${device.bandwidthMbps} Mbps`}
                       </span>
+                      <span>Router counter: {formatBytes(device.usageBytes)}</span>
+                      {device.dailyUsedBytes !== null && device.dailyUsedBytes !== undefined && (
+                        <span className={device.quotaExceeded ? 'text-rose-300 font-semibold' : ''}>
+                          Today: {formatBytes(device.dailyUsedBytes)}{device.dailyLimitMB ? ` / ${device.dailyLimitMB} MB` : ''}
+                        </span>
+                      )}
+                      {formatDuration(device.connectionSeconds) && <span>{formatDuration(device.connectionSeconds)}</span>}
                       <span>Last seen: {timeAgo(device.lastSeen)}</span>
                     </div>
                   </div>

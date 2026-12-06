@@ -58,6 +58,18 @@ public class WifiScannerPlugin extends Plugin {
         if ("block".equals(action) && mac != null && mac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
             intent.putExtra("action", "block");
             intent.putExtra("mac", mac.toUpperCase());
+        } else if ("limit".equals(action)) {
+            String ip = call.getString("ip", "");
+            Integer downloadKbps = call.getInt("downloadKbps", 0);
+            Integer uploadKbps = call.getInt("uploadKbps", 0);
+            if (ip != null && ip.matches("^(\\d{1,3}\\.){3}\\d{1,3}$")
+                    && downloadKbps != null && uploadKbps != null
+                    && downloadKbps > 0 && uploadKbps > 0) {
+                intent.putExtra("action", "limit");
+                intent.putExtra("ip", ip);
+                intent.putExtra("downloadKbps", downloadKbps);
+                intent.putExtra("uploadKbps", uploadKbps);
+            }
         }
         getActivity().startActivity(intent);
         JSObject result = new JSObject();
@@ -88,6 +100,26 @@ public class WifiScannerPlugin extends Plugin {
                 blockedMacs.put(blocked);
             }
             result.put("blockedMacs", blockedMacs);
+
+            JSArray clientStats = new JSArray();
+            JSONArray statsStored = new JSONArray(prefs.getString("clientStats", "[]"));
+            String[] clientStatKeys = {"mac", "connect_time", "rx_bytes", "tx_bytes", "download_bytes", "upload_bytes", "realtime_rx_bytes", "realtime_tx_bytes", "rx_rate", "tx_rate", "download_speed", "upload_speed"};
+            for (int i = 0; i < statsStored.length(); i++) {
+                JSONObject item = statsStored.optJSONObject(i);
+                if (item == null) continue;
+                JSObject safe = new JSObject();
+                for (String key : clientStatKeys) if (item.has(key)) safe.put(key, item.optString(key, ""));
+                clientStats.put(safe);
+            }
+            result.put("clientStats", clientStats);
+
+            JSONObject totalsStored = new JSONObject(prefs.getString("routerStats", "{}"));
+            JSObject routerStats = new JSObject();
+            String[] totalKeys = {"monthly_tx_bytes", "monthly_rx_bytes", "realtime_tx_thrpt", "realtime_rx_thrpt", "realtime_tx_bytes", "realtime_rx_bytes", "realtime_time", "data_volume_limit_switch", "data_volume_limit_size", "data_volume_limit_unit"};
+            for (String key : totalKeys) routerStats.put(key, totalsStored.optString(key, ""));
+            result.put("routerStats", routerStats);
+            result.put("perDeviceUsageSupported", prefs.getBoolean("perDeviceUsageSupported", false));
+            result.put("trafficAt", prefs.getLong("trafficAt", 0));
             result.put("importedAt", prefs.getLong("importedAt", 0));
             result.put("pageTitle", prefs.getString("pageTitle", ""));
             result.put("pageUrl", prefs.getString("pageUrl", ""));
