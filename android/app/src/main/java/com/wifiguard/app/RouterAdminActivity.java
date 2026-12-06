@@ -27,6 +27,8 @@ public class RouterAdminActivity extends Activity {
     private WebView webView;
     private ProgressBar progress;
     private TextView status;
+    private String actionMac = "";
+    private Button routerActionButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -36,13 +38,20 @@ public class RouterAdminActivity extends Activity {
         if (url == null || !url.matches("^http://(\\d{1,3}\\.){3}\\d{1,3}/?$")) {
             url = "http://192.168.128.1/";
         }
+        String requestedMac = getIntent().getStringExtra("mac");
+        if ("block".equals(getIntent().getStringExtra("action")) && requestedMac != null
+                && requestedMac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
+            actionMac = requestedMac.toUpperCase();
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(15, 23, 42));
 
         TextView instructions = new TextView(this);
-        instructions.setText("1. Log in  2. Open Connected Devices  3. Tap IMPORT VISIBLE CLIENTS");
+        instructions.setText(actionMac.isEmpty()
+                ? "1. Log in  2. Open Connected Devices  3. Tap IMPORT VISIBLE CLIENTS"
+                : "Log in if requested, then tap the red button to add this MAC to the router blacklist.");
         instructions.setTextColor(Color.WHITE);
         instructions.setTextSize(14);
         instructions.setPadding(24, 18, 24, 12);
@@ -69,6 +78,17 @@ public class RouterAdminActivity extends Activity {
         importButton.setOnClickListener(v -> importVisibleClients());
         actions.addView(importButton, new LinearLayout.LayoutParams(0, -2, 2));
         root.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+
+        if (!actionMac.isEmpty()) {
+            routerActionButton = new Button(this);
+            routerActionButton.setText("BLOCK " + actionMac + " ON POCKET WIFI");
+            routerActionButton.setTextColor(Color.WHITE);
+            routerActionButton.setBackgroundColor(Color.rgb(190, 24, 93));
+            routerActionButton.setOnClickListener(v -> blockMacOnRouter());
+            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
+            actionParams.setMargins(16, 4, 16, 10);
+            root.addView(routerActionButton, actionParams);
+        }
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -106,6 +126,45 @@ public class RouterAdminActivity extends Activity {
         root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         webView.loadUrl(url);
+    }
+
+    private void blockMacOnRouter() {
+        if (actionMac.isEmpty()) return;
+        status.setText("Reading the router blacklist and applying a real MAC filter rule…");
+        routerActionButton.setEnabled(false);
+
+        // First use the 601ZT/ZTE page's own service module. It supplies the active login
+        // session and firmware-specific CSRF token. A direct goform fallback supports variants.
+        String script = "(function(){" +
+                "var target='" + actionMac + "';" +
+                "function done(ok,msg){WifiGuardImport.actionResult(ok,target,msg||'');}" +
+                "function apply(info,setter){try{" +
+                "if(!info){done(false,'Could not read MAC filter settings. Log in first.');return;}" +
+                "var mode=String(info.ACL_mode||info.macFilteringMode||'0');" +
+                "if(mode==='1'){done(false,'Router is in Allow-list mode. Blocking one MAC would change its security policy, so no change was made.');return;}" +
+                "var selfMac=String(info.client_mac_address||'').toUpperCase();" +
+                "if(selfMac===target){done(false,'Safety stop: this is the phone currently administering the router.');return;}" +
+                "var list=String(info.wifi_mac_black_list||'').split(';').filter(Boolean).map(function(x){return x.toUpperCase();});" +
+                "if(list.indexOf(target)>=0){done(true,'This MAC is already in the router blacklist.');return;}" +
+                "if(list.length>=10){done(false,'The Pocket WiFi blacklist is full (10 entries).');return;}" +
+                "list.unshift(target);var hosts=String(info.wifi_hostname_black_list||'').split(';').filter(Boolean);hosts.unshift('Blocked by WiFi Guard');" +
+                "setter({ACL_mode:'2',macFilteringMode:'2',wifi_mac_black_list:list.join(';'),wifi_hostname_black_list:hosts.join(';')});" +
+                "}catch(e){done(false,String(e));}}" +
+                "function fallback(){" +
+                "fetch('/goform/goform_get_cmd_process?cmd=ACL_mode,wifi_mac_black_list,wifi_hostname_black_list,client_mac_address,loginfo&multi_data=1&_='+(Date.now()),{credentials:'include'})" +
+                ".then(function(r){return r.json();}).then(function(info){" +
+                "if(info.loginfo&&info.loginfo!=='ok'){done(false,'Router login expired. Log in and try again.');return;}" +
+                "apply(info,function(p){p.goformId='WIFI_MAC_FILTER';p.isTest='false';" +
+                "var token=(document.querySelector('[name=CSRFToken]')||{}).value;if(token)p.CSRFToken=token;" +
+                "fetch('/goform/goform_set_cmd_process',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(p).toString()})" +
+                ".then(function(r){return r.json();}).then(function(x){done(x.result==='success'||x.result==='0',x.result==='success'||x.result==='0'?'Router confirmed the MAC was blocked.':'Router rejected the rule: '+String(x.result));})" +
+                ".catch(function(e){done(false,'Block request failed: '+e);});});})" +
+                ".catch(function(e){done(false,'Could not access the 601ZT API: '+e);});}" +
+                "try{if(window.require){window.require(['service'],function(service){try{" +
+                "var info=service.getMacFilterInfo();apply(info,function(p){service.setMacFilter(p,function(r){done(r&&r.result==='success',r&&r.result==='success'?'Router confirmed the MAC was blocked.':'Router rejected the MAC filter change.');},function(){done(false,'Router rejected the MAC filter change.');});});" +
+                "}catch(e){fallback();}},function(){fallback();});}else{fallback();}}catch(e){fallback();}" +
+                "})();";
+        webView.evaluateJavascript(script, null);
     }
 
     private void importVisibleClients() {
@@ -158,6 +217,27 @@ public class RouterAdminActivity extends Activity {
                             "Imported " + valid.length() + " connected client(s)", Toast.LENGTH_LONG).show();
                 } catch (Exception e) {
                     status.setText("Import failed: " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void actionResult(boolean ok, String mac, String message) {
+            runOnUiThread(() -> {
+                if (ok) {
+                    java.util.Set<String> existing = getSharedPreferences("wifi_guard_router", MODE_PRIVATE)
+                            .getStringSet("blockedMacs", java.util.Collections.emptySet());
+                    java.util.Set<String> updated = new java.util.HashSet<>(existing);
+                    updated.add(mac.toUpperCase());
+                    getSharedPreferences("wifi_guard_router", MODE_PRIVATE).edit()
+                            .putStringSet("blockedMacs", updated).apply();
+                    status.setText("BLOCKED: " + mac + " — " + message);
+                    routerActionButton.setText("BLOCKED ON ROUTER");
+                    Toast.makeText(RouterAdminActivity.this, "Pocket WiFi confirmed block for " + mac, Toast.LENGTH_LONG).show();
+                } else {
+                    status.setText("NOT BLOCKED: " + message);
+                    routerActionButton.setEnabled(true);
+                    Toast.makeText(RouterAdminActivity.this, message, Toast.LENGTH_LONG).show();
                 }
             });
         }

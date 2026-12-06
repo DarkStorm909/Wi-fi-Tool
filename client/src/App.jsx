@@ -105,8 +105,12 @@ export default function App() {
 
   const handleBlock = async (mac) => {
     if (isAndroidNative()) {
-      await handleOpenRouter();
-      showToast(`Use the Pocket WiFi page to block ${mac}; WiFi Guard will not pretend a local label blocks it.`, 'warn');
+      try {
+        await api.blockOnRouter(mac);
+        showToast(`Tap the red BLOCK ${mac} button in Router Console. The router will confirm the result.`, 'warn');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
       return;
     }
     setBusyMac(mac);
@@ -127,6 +131,11 @@ export default function App() {
   };
 
   const handleUnblock = async (mac) => {
+    if (isAndroidNative()) {
+      await handleOpenRouter();
+      showToast(`Remove ${mac} from the Pocket WiFi blacklist in its MAC Filter settings, then refresh the list.`, 'warn');
+      return;
+    }
     setBusyMac(mac);
     try {
       const res = await api.unblockDevice(mac);

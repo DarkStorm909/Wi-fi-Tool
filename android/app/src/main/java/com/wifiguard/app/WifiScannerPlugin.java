@@ -53,6 +53,12 @@ public class WifiScannerPlugin extends Plugin {
         }
         Intent intent = new Intent(getContext(), RouterAdminActivity.class);
         intent.putExtra("url", "http://" + gateway + "/");
+        String action = call.getString("action", "");
+        String mac = call.getString("mac", "");
+        if ("block".equals(action) && mac != null && mac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
+            intent.putExtra("action", "block");
+            intent.putExtra("mac", mac.toUpperCase());
+        }
         getActivity().startActivity(intent);
         JSObject result = new JSObject();
         result.put("opened", true);
@@ -77,6 +83,11 @@ public class WifiScannerPlugin extends Plugin {
             }
             JSObject result = new JSObject();
             result.put("clients", clients);
+            JSArray blockedMacs = new JSArray();
+            for (String blocked : prefs.getStringSet("blockedMacs", Collections.emptySet())) {
+                blockedMacs.put(blocked);
+            }
+            result.put("blockedMacs", blockedMacs);
             result.put("importedAt", prefs.getLong("importedAt", 0));
             result.put("pageTitle", prefs.getString("pageTitle", ""));
             result.put("pageUrl", prefs.getString("pageUrl", ""));

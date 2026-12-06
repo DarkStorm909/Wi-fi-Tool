@@ -270,6 +270,17 @@ export const api = {
     return scanner.openRouterConsole({ gateway: data.settings.gateway || '192.168.128.1' });
   },
 
+  blockOnRouter: async (mac) => {
+    const scanner = getNativeScanner();
+    if (!scanner) throw new Error('Direct router blocking is available in the Android app');
+    const data = loadLocal();
+    return scanner.openRouterConsole({
+      gateway: data.settings.gateway || '192.168.128.1',
+      action: 'block',
+      mac,
+    });
+  },
+
   importRouterClients: async () => {
     const scanner = getNativeScanner();
     if (!scanner) throw new Error('Router import is available in the Android app');
@@ -281,9 +292,11 @@ export const api = {
     const data = loadLocal();
     const now = new Date(result.importedAt).toISOString();
     const previousByMac = new Map(data.devices.map((device) => [device.mac, device]));
+    const blockedMacs = new Set((result.blockedMacs || []).map((mac) => String(mac).toUpperCase()));
     data.devices = (result.clients || []).map((client) => {
       const mac = String(client.mac || '').toUpperCase();
       const previous = previousByMac.get(mac);
+      const routerBlocked = blockedMacs.has(mac);
       return {
         mac,
         ip: client.ip || '',
@@ -291,8 +304,8 @@ export const api = {
         name: previous?.name || client.name || `Device ${mac.slice(-5)}`,
         vendor: lookupVendor(mac),
         type: previous?.type || 'unknown',
-        status: previous?.status === 'trusted' ? 'trusted' : 'unknown',
-        online: true,
+        status: routerBlocked ? 'blocked' : previous?.status === 'trusted' ? 'trusted' : 'unknown',
+        online: !routerBlocked,
         signal: 0,
         bandwidthMbps: 0,
         firstSeen: previous?.firstSeen || now,
@@ -302,11 +315,19 @@ export const api = {
         notes: previous?.notes || 'Verified by Pocket WiFi Connected Devices page',
       };
     });
+    const connectedCount = data.devices.filter((device) => device.online).length;
+    for (const mac of blockedMacs) {
+      if (data.devices.some((device) => device.mac === mac)) continue;
+      const previous = previousByMac.get(mac);
+      if (previous) {
+        data.devices.push({ ...previous, status: 'blocked', online: false, routerVerified: true });
+      }
+    }
     data.routerImport = {
       importedAt: result.importedAt,
       pageTitle: result.pageTitle || 'Pocket WiFi 601ZT',
       source: result.source,
-      count: data.devices.length,
+      count: connectedCount,
     };
     data.settings.deviceSource = 'router';
     addLocalLog(data, {
