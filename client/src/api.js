@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'wifi_guard_native_v3';
+const STORAGE_KEY = 'wifi_guard_native_v4_router';
 
 const OUI_VENDORS = {
   'A4:83:E7': 'Apple, Inc.',
@@ -45,17 +45,19 @@ function createEmptyLiveState() {
       autoBlockUnknown: false,
       blockingMethod: 'router_mac_filter',
       subnet: 'Detecting...',
-      gateway: '192.168.1.1',
-      networkName: 'My WiFi Network',
+      gateway: '192.168.128.1',
+      networkName: 'Pocket WiFi 601ZT',
       scanIntervalSec: 15,
+      deviceSource: 'router',
     },
+    routerImport: null,
     devices: [],
     logs: [
       {
         id: 'log-init-live',
         timestamp: new Date().toISOString(),
         type: 'system',
-        message: 'Native Android WiFi Scanner ready — scanning your real WiFi network...',
+        message: 'Router mode ready — import the authoritative client list from your Pocket WiFi.',
       },
     ],
   };
@@ -260,6 +262,66 @@ export const api = {
         return { devices: data.devices, logs: data.logs, stats: computeStats(data.devices) };
       }
     ),
+
+  openRouterConsole: async () => {
+    const scanner = getNativeScanner();
+    if (!scanner) throw new Error('Router Console is available in the Android app');
+    const data = loadLocal();
+    return scanner.openRouterConsole({ gateway: data.settings.gateway || '192.168.128.1' });
+  },
+
+  importRouterClients: async () => {
+    const scanner = getNativeScanner();
+    if (!scanner) throw new Error('Router import is available in the Android app');
+    const result = await scanner.getRouterClients();
+    if (!result.importedAt) {
+      throw new Error('No router list imported yet. Open Router Console, visit Connected Devices, then tap IMPORT VISIBLE CLIENTS.');
+    }
+
+    const data = loadLocal();
+    const now = new Date(result.importedAt).toISOString();
+    const previousByMac = new Map(data.devices.map((device) => [device.mac, device]));
+    data.devices = (result.clients || []).map((client) => {
+      const mac = String(client.mac || '').toUpperCase();
+      const previous = previousByMac.get(mac);
+      return {
+        mac,
+        ip: client.ip || '',
+        hostname: client.name || client.ip || 'Connected device',
+        name: previous?.name || client.name || `Device ${mac.slice(-5)}`,
+        vendor: lookupVendor(mac),
+        type: previous?.type || 'unknown',
+        status: previous?.status === 'trusted' ? 'trusted' : 'unknown',
+        online: true,
+        signal: 0,
+        bandwidthMbps: 0,
+        firstSeen: previous?.firstSeen || now,
+        lastSeen: now,
+        isGateway: false,
+        routerVerified: true,
+        notes: previous?.notes || 'Verified by Pocket WiFi Connected Devices page',
+      };
+    });
+    data.routerImport = {
+      importedAt: result.importedAt,
+      pageTitle: result.pageTitle || 'Pocket WiFi 601ZT',
+      source: result.source,
+      count: data.devices.length,
+    };
+    data.settings.deviceSource = 'router';
+    addLocalLog(data, {
+      type: 'scan',
+      message: `Imported ${data.devices.length} connected client(s) directly from the Pocket WiFi admin page`,
+    });
+    saveLocal(data);
+    return {
+      devices: data.devices,
+      logs: data.logs,
+      settings: data.settings,
+      routerImport: data.routerImport,
+      stats: computeStats(data.devices),
+    };
+  },
 
   simulateIntruder: () =>
     withFallback(

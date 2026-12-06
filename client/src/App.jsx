@@ -9,6 +9,8 @@ import {
   Ban,
   CheckCircle2,
   AlertTriangle,
+  Router,
+  RefreshCw,
 } from 'lucide-react';
 import { api, isAndroidNative } from './api.js';
 import { StatsCards } from './components/StatsCards.jsx';
@@ -44,20 +46,8 @@ export default function App() {
   }, [showToast]);
 
   useEffect(() => {
-    loadState().then(() => {
-      if (isAndroidNative()) {
-        setScanning(true);
-        api
-          .scan()
-          .then((res) => {
-            setState((prev) => (prev ? { ...prev, ...res } : prev));
-            showToast('Real WiFi scan completed', 'success');
-          })
-          .catch((err) => showToast(err.message, 'error'))
-          .finally(() => setScanning(false));
-      }
-    });
-  }, [loadState, showToast]);
+    loadState();
+  }, [loadState]);
 
   const handleScan = async () => {
     setScanning(true);
@@ -65,6 +55,28 @@ export default function App() {
       const res = await api.scan();
       setState((prev) => ({ ...prev, ...res }));
       showToast('Network scan completed', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleOpenRouter = async () => {
+    try {
+      await api.openRouterConsole();
+      showToast('In Router Console: log in, open Connected Devices, then tap IMPORT VISIBLE CLIENTS.', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleImportRouter = async () => {
+    setScanning(true);
+    try {
+      const res = await api.importRouterClients();
+      setState((prev) => ({ ...prev, ...res }));
+      showToast(`Imported ${res.devices.length} router-verified connected device(s)`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -92,6 +104,11 @@ export default function App() {
   };
 
   const handleBlock = async (mac) => {
+    if (isAndroidNative()) {
+      await handleOpenRouter();
+      showToast(`Use the Pocket WiFi page to block ${mac}; WiFi Guard will not pretend a local label blocks it.`, 'warn');
+      return;
+    }
     setBusyMac(mac);
     try {
       const res = await api.blockDevice(mac);
@@ -146,6 +163,11 @@ export default function App() {
   };
 
   const handleBlockAllUnknown = async () => {
+    if (isAndroidNative()) {
+      await handleOpenRouter();
+      showToast('Block clients in the router console so the rule is actually enforced.', 'warn');
+      return;
+    }
     try {
       const res = await api.blockAllUnknown();
       setState((prev) => ({
@@ -213,7 +235,7 @@ export default function App() {
     );
   }
 
-  const { devices, logs, settings, stats, systemInfo } = state;
+  const { devices, logs, settings, stats, systemInfo, routerImport } = state;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -269,25 +291,34 @@ export default function App() {
               </button>
             )}
 
-            {settings.mode === 'live' && settings.gateway && (
-              <a
-                href={`http://${settings.gateway}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors"
+            {isAndroidNative() ? (
+              <>
+                <button
+                  onClick={handleOpenRouter}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors"
+                >
+                  <Router className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Router Console</span>
+                </button>
+                <button
+                  onClick={handleImportRouter}
+                  disabled={scanning}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-60 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+                  {scanning ? 'Importing...' : 'Refresh List'}
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={handleScan}
+                disabled={scanning}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-60 transition-colors"
               >
-                Router Admin
-              </a>
+                <Radar className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+                {scanning ? 'Scanning...' : 'Scan Now'}
+              </button>
             )}
-
-            <button
-              onClick={handleScan}
-              disabled={scanning}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-60 transition-colors"
-            >
-              <Radar className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
-              {scanning ? 'Scanning...' : 'Scan Now'}
-            </button>
           </div>
         </div>
       </header>
@@ -321,6 +352,34 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {isAndroidNative() && (
+          <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-300 shrink-0">
+                <Router className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-indigo-100">
+                  Pocket WiFi 601ZT · Router-verified mode
+                </div>
+                <div className="text-xs text-indigo-200/75">
+                  {routerImport
+                    ? `${routerImport.count} clients imported from the router at ${new Date(routerImport.importedAt).toLocaleTimeString()}.`
+                    : 'Open Router Console, log in, choose Connected Devices, then tap IMPORT VISIBLE CLIENTS.'}
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <button onClick={handleOpenRouter} className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700">
+                1. Open Router
+              </button>
+              <button onClick={handleImportRouter} className="px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white">
+                2. Refresh List
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Unknown Device Alert Banner */}
         {stats.unknown > 0 && (

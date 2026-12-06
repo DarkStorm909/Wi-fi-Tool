@@ -1,6 +1,8 @@
 package com.wifiguard.app;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.DhcpInfo;
 import android.net.wifi.WifiManager;
 import com.getcapacitor.JSArray;
@@ -34,10 +36,56 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 @CapacitorPlugin(name = "WifiScanner")
 public class WifiScannerPlugin extends Plugin {
 
     private static final int[] PROBE_PORTS = {80, 443, 62078, 5353, 8080};
+
+    @PluginMethod
+    public void openRouterConsole(PluginCall call) {
+        String gateway = call.getString("gateway", "192.168.128.1");
+        if (gateway == null || !gateway.matches("^(\\d{1,3}\\.){3}\\d{1,3}$")) {
+            call.reject("Invalid router gateway address");
+            return;
+        }
+        Intent intent = new Intent(getContext(), RouterAdminActivity.class);
+        intent.putExtra("url", "http://" + gateway + "/");
+        getActivity().startActivity(intent);
+        JSObject result = new JSObject();
+        result.put("opened", true);
+        result.put("gateway", gateway);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void getRouterClients(PluginCall call) {
+        try {
+            SharedPreferences prefs = getContext().getSharedPreferences("wifi_guard_router", Context.MODE_PRIVATE);
+            JSONArray stored = new JSONArray(prefs.getString("clients", "[]"));
+            JSArray clients = new JSArray();
+            for (int i = 0; i < stored.length(); i++) {
+                JSONObject item = stored.optJSONObject(i);
+                if (item == null) continue;
+                JSObject client = new JSObject();
+                client.put("mac", item.optString("mac", ""));
+                client.put("ip", item.optString("ip", ""));
+                client.put("name", item.optString("name", "Connected device"));
+                clients.put(client);
+            }
+            JSObject result = new JSObject();
+            result.put("clients", clients);
+            result.put("importedAt", prefs.getLong("importedAt", 0));
+            result.put("pageTitle", prefs.getString("pageTitle", ""));
+            result.put("pageUrl", prefs.getString("pageUrl", ""));
+            result.put("source", "router-admin-page");
+            call.resolve(result);
+        } catch (Exception e) {
+            call.reject("Could not read imported router clients: " + e.getMessage());
+        }
+    }
 
     @PluginMethod
     public void scanNetwork(PluginCall call) {
@@ -257,7 +305,8 @@ public class WifiScannerPlugin extends Plugin {
             try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                 String line;
                 while ((line = br.readLine()) != null) {
-                    if (line.contains("FAILED") || line.contains("INCOMPLETE")) continue;
+                    // Never import stale/failed neighbor-cache entries as connected clients.
+                    if (!line.contains("REACHABLE") && !line.contains("DELAY")) continue;
                     String[] parts = line.trim().split("\\s+");
                     if (parts.length >= 5) {
                         String ip = parts[0];
