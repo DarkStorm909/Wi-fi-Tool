@@ -179,11 +179,27 @@ export default function App() {
         logs: res.logs,
         stats: res.stats,
       }));
-      showToast(`Added ${res.device.name} to Trusted Allowlist`, 'success');
+      setFilterTab('trusted');
+      showToast(`${res.device.name} moved to Secured Devices and is protected from accidental blocking`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
       setBusyMac(null);
+    }
+  };
+
+  const handleRemoveProtection = async (mac) => {
+    try {
+      const res = await api.updateDevice(mac, { status: 'unknown' });
+      setState((prev) => ({ ...prev, devices: res.devices, stats: {
+        ...prev.stats,
+        trusted: Math.max(0, prev.stats.trusted - 1),
+        unknown: prev.stats.unknown + 1,
+      } }));
+      setFilterTab('unknown');
+      showToast('Protection removed. The device can now be reviewed or blocked.', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
     }
   };
 
@@ -212,11 +228,11 @@ export default function App() {
     const res = await api.updateDevice(mac, payload);
     setState((prev) => ({ ...prev, devices: res.devices }));
 
-    const speedChanged = payload.downloadLimitMbps && payload.uploadLimitMbps &&
-      (Number(payload.downloadLimitMbps) !== Number(before?.downloadLimitMbps) ||
-       Number(payload.uploadLimitMbps) !== Number(before?.uploadLimitMbps));
+    const speedChanged = payload.downloadLimitKBps && payload.uploadLimitKBps &&
+      (Number(payload.downloadLimitKBps) !== Number(before?.downloadLimitKBps) ||
+       Number(payload.uploadLimitKBps) !== Number(before?.uploadLimitKBps));
     if (isAndroidNative() && speedChanged) {
-      await api.setSpeedLimit(res.device, payload.downloadLimitMbps, payload.uploadLimitMbps);
+      await api.setSpeedLimit(res.device, payload.downloadLimitKBps, payload.uploadLimitKBps);
       showToast('Tap the blue APPLY button in Router Console to activate the speed cap.', 'warn');
     } else {
       showToast('Device details updated', 'success');
@@ -420,8 +436,8 @@ export default function App() {
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Monthly download</div><div className="text-sm font-semibold text-white mt-1">{formatTraffic(routerTraffic.monthlyDownloadBytes)}</div></div>
             <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Monthly upload</div><div className="text-sm font-semibold text-white mt-1">{formatTraffic(routerTraffic.monthlyUploadBytes)}</div></div>
-            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Current download</div><div className="text-sm font-semibold text-emerald-300 mt-1">{routerTraffic.downloadMbps === null ? 'Not reported' : `${routerTraffic.downloadMbps} Mbps`}</div></div>
-            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Current upload</div><div className="text-sm font-semibold text-sky-300 mt-1">{routerTraffic.uploadMbps === null ? 'Not reported' : `${routerTraffic.uploadMbps} Mbps`}</div></div>
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Current download</div><div className="text-sm font-semibold text-emerald-300 mt-1">{routerTraffic.downloadKBps === null ? 'Not reported' : `${routerTraffic.downloadKBps} KB/s`}</div></div>
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800"><div className="text-[11px] text-slate-500">Current upload</div><div className="text-sm font-semibold text-sky-300 mt-1">{routerTraffic.uploadKBps === null ? 'Not reported' : `${routerTraffic.uploadKBps} KB/s`}</div></div>
             <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 col-span-2 lg:col-span-1"><div className="text-[11px] text-slate-500">Per-device counters</div><div className={`text-sm font-semibold mt-1 ${routerTraffic.perDeviceUsageSupported ? 'text-emerald-300' : 'text-amber-300'}`}>{routerTraffic.perDeviceUsageSupported ? 'Supported' : 'Not exposed by 601ZT'}</div></div>
           </div>
         )}
@@ -471,6 +487,7 @@ export default function App() {
                   onBlock={handleBlock}
                   onUnblock={handleUnblock}
                   onTrust={handleTrust}
+                  onUntrust={handleRemoveProtection}
                   onEdit={setEditingDevice}
                   busyMac={busyMac}
                 />

@@ -135,7 +135,7 @@ export function SettingsPanel({ settings, systemInfo, onUpdate, onResetDemo }) {
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
             >
               <Download className="w-3.5 h-3.5" />
-              Trusted Allowlist (CSV)
+              Secured Device Allowlist (CSV)
             </a>
             <a
               href="/api/export/blocklist?format=csv"

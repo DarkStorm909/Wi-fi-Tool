@@ -99,13 +99,13 @@ function computeStats(devices) {
   const trusted = devices.filter((d) => d.status === 'trusted').length;
   const unknown = devices.filter((d) => d.status === 'unknown').length;
   const blocked = devices.filter((d) => d.status === 'blocked').length;
-  const totalBandwidthMbps = Number(
+  const totalBandwidthKBps = Number(
     devices
       .filter((d) => d.online && d.status !== 'blocked')
-      .reduce((sum, d) => sum + (d.bandwidthMbps || 0), 0)
+      .reduce((sum, d) => sum + (d.bandwidthKBps || 0), 0)
       .toFixed(1)
   );
-  return { total, online, trusted, unknown, blocked, totalBandwidthMbps };
+  return { total, online, trusted, unknown, blocked, totalBandwidthKBps };
 }
 
 function addLocalLog(data, entry) {
@@ -219,7 +219,7 @@ export const api = {
                 status,
                 online: !autoBlock,
                 signal: found.isSelf || found.isGateway ? 100 : 85,
-                bandwidthMbps: 0,
+                bandwidthKBps: null,
                 firstSeen: now,
                 lastSeen: now,
                 isGateway: Boolean(found.isGateway),
@@ -288,6 +288,10 @@ export const api = {
     const scanner = getNativeScanner();
     if (!scanner) throw new Error('Direct router blocking is available in the Android app');
     const data = loadLocal();
+    const device = data.devices.find((item) => item.mac === mac);
+    if (device?.status === 'trusted') {
+      throw new Error('Secured devices cannot be blocked. Remove it from Secured Devices first.');
+    }
     return scanner.openRouterConsole({
       gateway: data.settings.gateway || '192.168.128.1',
       action: 'block',
@@ -306,20 +310,21 @@ export const api = {
     });
   },
 
-  setSpeedLimit: async (device, downloadMbps, uploadMbps) => {
+  setSpeedLimit: async (device, downloadKBps, uploadKBps) => {
     const scanner = getNativeScanner();
     if (!scanner) throw new Error('Router speed limiting is available in the Android app');
     if (!device?.ip) throw new Error('This device has no router-reported IP address');
-    const down = Number(downloadMbps);
-    const up = Number(uploadMbps);
+    const down = Number(downloadKBps);
+    const up = Number(uploadKBps);
     if (!(down > 0) || !(up > 0)) throw new Error('Download and upload limits must both be greater than zero');
     const data = loadLocal();
     return scanner.openRouterConsole({
       gateway: data.settings.gateway || '192.168.128.1',
       action: 'limit',
       ip: device.ip,
-      downloadKbps: Math.round(down * 1000),
-      uploadKbps: Math.round(up * 1000),
+      // The 601ZT API uses kilobits/s; the UI uses kilobytes/s.
+      downloadKbps: Math.round(down * 8),
+      uploadKbps: Math.round(up * 8),
     });
   },
 
@@ -364,17 +369,17 @@ export const api = {
         status: routerBlocked ? 'blocked' : previous?.status === 'trusted' ? 'trusted' : 'unknown',
         online: !routerBlocked,
         signal: null,
-        bandwidthMbps: rxRate !== null || txRate !== null ? Number((((rxRate || 0) + (txRate || 0)) * 8 / 1_000_000).toFixed(2)) : null,
-        downloadMbps: rxRate !== null ? Number((rxRate * 8 / 1_000_000).toFixed(2)) : null,
-        uploadMbps: txRate !== null ? Number((txRate * 8 / 1_000_000).toFixed(2)) : null,
+        bandwidthKBps: rxRate !== null || txRate !== null ? Number((((rxRate || 0) + (txRate || 0)) / 1024).toFixed(1)) : null,
+        downloadKBps: rxRate !== null ? Number((rxRate / 1024).toFixed(1)) : null,
+        uploadKBps: txRate !== null ? Number((txRate / 1024).toFixed(1)) : null,
         usageBytes,
         dailyUsageDate: today,
         dailyUsageBaselineBytes,
         dailyUsedBytes,
         dailyLimitMB,
         quotaExceeded: dailyUsedBytes !== null && dailyLimitMB ? dailyUsedBytes >= dailyLimitMB * 1024 * 1024 : false,
-        downloadLimitMbps: previous?.downloadLimitMbps || null,
-        uploadLimitMbps: previous?.uploadLimitMbps || null,
+        downloadLimitKBps: previous?.downloadLimitKBps || null,
+        uploadLimitKBps: previous?.uploadLimitKBps || null,
         connectionSeconds: firstNumeric(liveStats, ['connect_time']),
         firstSeen: previous?.firstSeen || now,
         lastSeen: now,
@@ -407,8 +412,8 @@ export const api = {
       monthlyDownloadBytes: monthlyRx,
       monthlyUploadBytes: monthlyTx,
       totalMonthlyBytes: monthlyRx !== null || monthlyTx !== null ? (monthlyRx || 0) + (monthlyTx || 0) : null,
-      downloadMbps: realtimeRx !== null ? Number((realtimeRx * 8 / 1_000_000).toFixed(2)) : null,
-      uploadMbps: realtimeTx !== null ? Number((realtimeTx * 8 / 1_000_000).toFixed(2)) : null,
+      downloadKBps: realtimeRx !== null ? Number((realtimeRx / 1024).toFixed(1)) : null,
+      uploadKBps: realtimeTx !== null ? Number((realtimeTx / 1024).toFixed(1)) : null,
       perDeviceUsageSupported: Boolean(result.perDeviceUsageSupported),
     };
     data.settings.deviceSource = 'router';
@@ -450,7 +455,7 @@ export const api = {
           status: autoBlocked ? 'blocked' : 'unknown',
           online: !autoBlocked,
           signal: 70,
-          bandwidthMbps: 0,
+          bandwidthKBps: null,
           firstSeen: now,
           lastSeen: now,
           notes: autoBlocked ? 'Auto-blocked by Shield' : 'Simulated intruder',

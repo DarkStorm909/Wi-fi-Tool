@@ -65,13 +65,14 @@ export function DeviceList({
   onBlock,
   onUnblock,
   onTrust,
+  onUntrust,
   onEdit,
   busyMac,
 }) {
   const tabs = [
     { id: 'all', label: 'All' },
     { id: 'unknown', label: 'Unknown' },
-    { id: 'trusted', label: 'Trusted' },
+    { id: 'trusted', label: 'Secured' },
     { id: 'blocked', label: 'Blocked' },
   ];
 
@@ -163,7 +164,7 @@ export function DeviceList({
                           STATUS_BADGE[device.status]
                         }`}
                       >
-                        {device.status}
+                        {device.status === 'trusted' ? 'secured' : device.status}
                       </span>
                       {device.isGateway && (
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
@@ -197,7 +198,7 @@ export function DeviceList({
                       </span>
                       <span className="inline-flex items-center gap-1" title="Shown only when the router reports per-client throughput">
                         <Activity className="w-3.5 h-3.5 text-slate-400" />
-                        Speed: {device.bandwidthMbps === null || device.bandwidthMbps === undefined ? 'Not reported' : `${device.bandwidthMbps} Mbps`}
+                        Speed: {device.bandwidthKBps === null || device.bandwidthKBps === undefined ? 'Not reported' : `${device.bandwidthKBps} KB/s`}
                       </span>
                       <span>Router counter: {formatBytes(device.usageBytes)}</span>
                       {device.dailyUsedBytes !== null && device.dailyUsedBytes !== undefined && (
@@ -223,7 +224,18 @@ export function DeviceList({
                     </button>
                   )}
 
-                  {device.status !== 'blocked' && !device.isGateway && (
+                  {device.status === 'trusted' && !device.isGateway && (
+                    <button
+                      disabled={isBusy}
+                      onClick={() => onUntrust(device.mac)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-700/60 text-slate-300 border border-slate-600 hover:bg-slate-700 disabled:opacity-50 transition-colors"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Remove Protection
+                    </button>
+                  )}
+
+                  {device.status === 'unknown' && !device.isGateway && (
                     <button
                       disabled={isBusy}
                       onClick={() => onBlock(device.mac)}

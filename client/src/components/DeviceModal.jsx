@@ -16,8 +16,8 @@ export function DeviceModal({ device, onClose, onSave, onDelete }) {
   const [type, setType] = useState(device.type || 'unknown');
   const [notes, setNotes] = useState(device.notes || '');
   const [dailyLimitMB, setDailyLimitMB] = useState(device.dailyLimitMB || '');
-  const [downloadLimitMbps, setDownloadLimitMbps] = useState(device.downloadLimitMbps || '');
-  const [uploadLimitMbps, setUploadLimitMbps] = useState(device.uploadLimitMbps || '');
+  const [downloadLimitKBps, setDownloadLimitKBps] = useState(device.downloadLimitKBps || '');
+  const [uploadLimitKBps, setUploadLimitKBps] = useState(device.uploadLimitKBps || '');
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -29,8 +29,8 @@ export function DeviceModal({ device, onClose, onSave, onDelete }) {
         type,
         notes,
         dailyLimitMB: dailyLimitMB === '' ? null : Number(dailyLimitMB),
-        downloadLimitMbps: downloadLimitMbps === '' ? null : Number(downloadLimitMbps),
-        uploadLimitMbps: uploadLimitMbps === '' ? null : Number(uploadLimitMbps),
+        downloadLimitKBps: downloadLimitKBps === '' ? null : Number(downloadLimitKBps),
+        uploadLimitKBps: uploadLimitKBps === '' ? null : Number(uploadLimitKBps),
       });
       onClose();
     } finally {
@@ -118,12 +118,12 @@ export function DeviceModal({ device, onClose, onSave, onDelete }) {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Download Mbps</label>
-                <input type="number" min="0.1" step="0.1" value={downloadLimitMbps} onChange={(e) => setDownloadLimitMbps(e.target.value)} placeholder="2" className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-indigo-500" />
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Download KB/s</label>
+                <input type="number" min="1" step="1" value={downloadLimitKBps} onChange={(e) => setDownloadLimitKBps(e.target.value)} placeholder="256" className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-indigo-500" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Upload Mbps</label>
-                <input type="number" min="0.1" step="0.1" value={uploadLimitMbps} onChange={(e) => setUploadLimitMbps(e.target.value)} placeholder="1" className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-indigo-500" />
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Upload KB/s</label>
+                <input type="number" min="1" step="1" value={uploadLimitKBps} onChange={(e) => setUploadLimitKBps(e.target.value)} placeholder="64" className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-indigo-500" />
               </div>
             </div>
           </div>

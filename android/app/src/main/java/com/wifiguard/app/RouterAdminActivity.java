@@ -116,7 +116,7 @@ public class RouterAdminActivity extends Activity {
                 routerActionButton.setBackgroundColor(Color.rgb(5, 150, 105));
                 routerActionButton.setOnClickListener(v -> unblockMacOnRouter());
             } else {
-                routerActionButton.setText("APPLY " + (downloadKbps / 1000.0) + "↓ / " + (uploadKbps / 1000.0) + "↑ Mbps TO " + actionIp);
+                routerActionButton.setText("APPLY " + (downloadKbps / 8) + "↓ / " + (uploadKbps / 8) + "↑ KB/s TO " + actionIp);
                 routerActionButton.setBackgroundColor(Color.rgb(37, 99, 235));
                 routerActionButton.setOnClickListener(v -> applySpeedLimit());
             }
