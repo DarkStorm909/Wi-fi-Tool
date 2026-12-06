@@ -55,8 +55,9 @@ public class WifiScannerPlugin extends Plugin {
         intent.putExtra("url", "http://" + gateway + "/");
         String action = call.getString("action", "");
         String mac = call.getString("mac", "");
-        if ("block".equals(action) && mac != null && mac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
-            intent.putExtra("action", "block");
+        if (("block".equals(action) || "unblock".equals(action)) && mac != null
+                && mac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
+            intent.putExtra("action", action);
             intent.putExtra("mac", mac.toUpperCase());
         } else if ("limit".equals(action)) {
             String ip = call.getString("ip", "");

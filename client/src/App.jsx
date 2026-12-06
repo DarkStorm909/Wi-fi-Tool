@@ -144,8 +144,12 @@ export default function App() {
 
   const handleUnblock = async (mac) => {
     if (isAndroidNative()) {
-      await handleOpenRouter();
-      showToast(`Remove ${mac} from the Pocket WiFi blacklist in its MAC Filter settings, then refresh the list.`, 'warn');
+      try {
+        await api.unblockOnRouter(mac);
+        showToast(`Tap the green UNBLOCK ${mac} button. Reconnect that device after the router confirms it.`, 'warn');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
       return;
     }
     setBusyMac(mac);

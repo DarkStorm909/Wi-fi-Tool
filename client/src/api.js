@@ -295,6 +295,17 @@ export const api = {
     });
   },
 
+  unblockOnRouter: async (mac) => {
+    const scanner = getNativeScanner();
+    if (!scanner) throw new Error('Direct router unblocking is available in the Android app');
+    const data = loadLocal();
+    return scanner.openRouterConsole({
+      gateway: data.settings.gateway || '192.168.128.1',
+      action: 'unblock',
+      mac,
+    });
+  },
+
   setSpeedLimit: async (device, downloadMbps, uploadMbps) => {
     const scanner = getNativeScanner();
     if (!scanner) throw new Error('Router speed limiting is available in the Android app');

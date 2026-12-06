@@ -43,11 +43,12 @@ public class RouterAdminActivity extends Activity {
             url = "http://192.168.128.1/";
         }
         String requestedMac = getIntent().getStringExtra("mac");
-        if ("block".equals(getIntent().getStringExtra("action")) && requestedMac != null
+        String requestedAction = getIntent().getStringExtra("action");
+        if (("block".equals(requestedAction) || "unblock".equals(requestedAction)) && requestedMac != null
                 && requestedMac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
-            actionType = "block";
+            actionType = requestedAction;
             actionMac = requestedMac.toUpperCase();
-        } else if ("limit".equals(getIntent().getStringExtra("action"))) {
+        } else if ("limit".equals(requestedAction)) {
             String requestedIp = getIntent().getStringExtra("ip");
             int requestedDown = getIntent().getIntExtra("downloadKbps", 0);
             int requestedUp = getIntent().getIntExtra("uploadKbps", 0);
@@ -67,6 +68,8 @@ public class RouterAdminActivity extends Activity {
         TextView instructions = new TextView(this);
         instructions.setText("block".equals(actionType)
                 ? "Log in if requested, then tap the red button to add this MAC to the router blacklist."
+                : "unblock".equals(actionType)
+                ? "Log in if requested, then tap the green button to remove this MAC from the router blacklist."
                 : "limit".equals(actionType)
                 ? "Log in if requested, then tap the blue button to apply a real router speed cap."
                 : "1. Log in  2. Open Connected Devices  3. Import clients or sync router traffic");
@@ -108,6 +111,10 @@ public class RouterAdminActivity extends Activity {
                 routerActionButton.setText("BLOCK " + actionMac + " ON POCKET WIFI");
                 routerActionButton.setBackgroundColor(Color.rgb(190, 24, 93));
                 routerActionButton.setOnClickListener(v -> blockMacOnRouter());
+            } else if ("unblock".equals(actionType)) {
+                routerActionButton.setText("UNBLOCK " + actionMac + " ON POCKET WIFI");
+                routerActionButton.setBackgroundColor(Color.rgb(5, 150, 105));
+                routerActionButton.setOnClickListener(v -> unblockMacOnRouter());
             } else {
                 routerActionButton.setText("APPLY " + (downloadKbps / 1000.0) + "↓ / " + (uploadKbps / 1000.0) + "↑ Mbps TO " + actionIp);
                 routerActionButton.setBackgroundColor(Color.rgb(37, 99, 235));
@@ -187,6 +194,25 @@ public class RouterAdminActivity extends Activity {
                 "var rules=info.RateLimitRules||[];for(var i=0;i<rules.length;i++){if(String(rules[i].ip_address)===ip){done(false,'A speed rule already exists for this IP. Remove it before replacing it.');return;}}" +
                 "service.enableRateLimit({RateLimitEnable:'1'},function(er){if(!er||er.result!=='success'){done(false,'Router could not enable rate limiting.');return;}service.setRateLimit({ip_address:ip,download_speed:down,upload_speed:up,comment:'WiFi Guard'},function(r){done(r&&r.result==='success',r&&r.result==='success'?'Router confirmed the speed cap.':'Router rejected the speed cap.');},function(){done(false,'Router rejected the speed cap.');});});" +
                 "}catch(e){fallback();}},function(){fallback();});}else fallback();}catch(e){fallback();}})();";
+        webView.evaluateJavascript(script, null);
+    }
+
+    private void unblockMacOnRouter() {
+        if (!"unblock".equals(actionType) || actionMac.isEmpty()) return;
+        status.setText("Removing the MAC from the Pocket WiFi blacklist…");
+        routerActionButton.setEnabled(false);
+        String script = "(function(){var target='" + actionMac + "';" +
+                "function done(ok,msg){WifiGuardImport.unblockResult(ok,target,msg||'');}" +
+                "function apply(info,setter){try{if(!info){done(false,'Could not read MAC filter settings. Log in first.');return;}" +
+                "var mode=String(info.ACL_mode||info.macFilteringMode||'0');if(mode==='1'){done(false,'Router is in Allow-list mode; this MAC is not controlled by the blacklist.');return;}" +
+                "var list=String(info.wifi_mac_black_list||'').split(';').filter(Boolean);var hosts=String(info.wifi_hostname_black_list||'').split(';');var next=[],nextHosts=[],found=false;" +
+                "for(var i=0;i<list.length;i++){if(list[i].toUpperCase()===target){found=true;}else{next.push(list[i]);if(hosts[i])nextHosts.push(hosts[i]);}}" +
+                "if(!found){done(true,'This MAC was not in the router blacklist.');return;}setter({ACL_mode:'2',macFilteringMode:'2',wifi_mac_black_list:next.join(';'),wifi_hostname_black_list:nextHosts.join(';')});" +
+                "}catch(e){done(false,String(e));}}" +
+                "function fallback(){fetch('/goform/goform_get_cmd_process?cmd=ACL_mode,wifi_mac_black_list,wifi_hostname_black_list,loginfo&multi_data=1&_='+(Date.now()),{credentials:'include'}).then(function(r){return r.json();}).then(function(info){" +
+                "if(info.loginfo&&info.loginfo!=='ok'){done(false,'Router login expired. Log in and try again.');return;}apply(info,function(p){p.goformId='WIFI_MAC_FILTER';p.isTest='false';var token=(document.querySelector('[name=CSRFToken]')||{}).value;if(token)p.CSRFToken=token;" +
+                "fetch('/goform/goform_set_cmd_process',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(p).toString()}).then(function(r){return r.json();}).then(function(x){done(x.result==='success'||x.result==='0',x.result==='success'||x.result==='0'?'Router confirmed the MAC was unblocked.':'Router rejected the change: '+String(x.result));}).catch(function(e){done(false,String(e));});});}).catch(function(e){done(false,'Could not access the 601ZT API: '+e);});}" +
+                "try{if(window.require){window.require(['service'],function(service){try{var info=service.getMacFilterInfo();apply(info,function(p){service.setMacFilter(p,function(r){done(r&&r.result==='success',r&&r.result==='success'?'Router confirmed the MAC was unblocked.':'Router rejected the change.');},function(){done(false,'Router rejected the change.');});});}catch(e){fallback();}},function(){fallback();});}else fallback();}catch(e){fallback();}})();";
         webView.evaluateJavascript(script, null);
     }
 
@@ -347,6 +373,27 @@ public class RouterAdminActivity extends Activity {
                     Toast.makeText(RouterAdminActivity.this, "Pocket WiFi confirmed speed cap", Toast.LENGTH_LONG).show();
                 } else {
                     status.setText("SPEED CAP NOT APPLIED: " + message);
+                    routerActionButton.setEnabled(true);
+                    Toast.makeText(RouterAdminActivity.this, message, Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void unblockResult(boolean ok, String mac, String message) {
+            runOnUiThread(() -> {
+                if (ok) {
+                    java.util.Set<String> existing = getSharedPreferences("wifi_guard_router", MODE_PRIVATE)
+                            .getStringSet("blockedMacs", java.util.Collections.emptySet());
+                    java.util.Set<String> updated = new java.util.HashSet<>(existing);
+                    updated.remove(mac.toUpperCase());
+                    getSharedPreferences("wifi_guard_router", MODE_PRIVATE).edit()
+                            .putStringSet("blockedMacs", updated).apply();
+                    status.setText("UNBLOCKED: " + mac + " — " + message);
+                    routerActionButton.setText("UNBLOCKED ON ROUTER");
+                    Toast.makeText(RouterAdminActivity.this, "Pocket WiFi confirmed unblock for " + mac, Toast.LENGTH_LONG).show();
+                } else {
+                    status.setText("NOT UNBLOCKED: " + message);
                     routerActionButton.setEnabled(true);
                     Toast.makeText(RouterAdminActivity.this, message, Toast.LENGTH_LONG).show();
                 }
