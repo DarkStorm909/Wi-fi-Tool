@@ -310,6 +310,25 @@ export const api = {
     });
   },
 
+  setTotalDataLimit: async (totalLimitMB, alertPercent = 90) => {
+    const scanner = getNativeScanner();
+    if (!scanner) throw new Error('Router data plans are available in the Android app');
+    const mb = Math.round(Number(totalLimitMB));
+    const threshold = Math.round(Number(alertPercent));
+    if (!(mb > 0)) throw new Error('Total data plan must be greater than zero MB');
+    if (threshold < 1 || threshold > 100) throw new Error('Alert percentage must be from 1 to 100');
+    const data = loadLocal();
+    data.settings.totalLimitMB = mb;
+    data.settings.totalLimitAlertPercent = threshold;
+    saveLocal(data);
+    return scanner.openRouterConsole({
+      gateway: data.settings.gateway || '192.168.128.1',
+      action: 'dataLimit',
+      totalLimitMB: mb,
+      alertPercent: threshold,
+    });
+  },
+
   setSpeedLimit: async (device, downloadKBps, uploadKBps) => {
     const scanner = getNativeScanner();
     if (!scanner) throw new Error('Router speed limiting is available in the Android app');

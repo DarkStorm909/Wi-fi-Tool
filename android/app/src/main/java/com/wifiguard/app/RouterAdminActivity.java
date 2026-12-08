@@ -32,6 +32,8 @@ public class RouterAdminActivity extends Activity {
     private String actionIp = "";
     private int downloadKbps = 0;
     private int uploadKbps = 0;
+    private int totalLimitMB = 0;
+    private int alertPercent = 90;
     private Button routerActionButton;
 
     @Override
@@ -48,6 +50,14 @@ public class RouterAdminActivity extends Activity {
                 && requestedMac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
             actionType = requestedAction;
             actionMac = requestedMac.toUpperCase();
+        } else if ("dataLimit".equals(requestedAction)) {
+            int requestedMB = getIntent().getIntExtra("totalLimitMB", 0);
+            int requestedAlert = getIntent().getIntExtra("alertPercent", 90);
+            if (requestedMB > 0 && requestedAlert >= 1 && requestedAlert <= 100) {
+                actionType = "dataLimit";
+                totalLimitMB = requestedMB;
+                alertPercent = requestedAlert;
+            }
         } else if ("limit".equals(requestedAction)) {
             String requestedIp = getIntent().getStringExtra("ip");
             int requestedDown = getIntent().getIntExtra("downloadKbps", 0);
@@ -72,6 +82,8 @@ public class RouterAdminActivity extends Activity {
                 ? "Log in if requested, then tap the green button to remove this MAC from the router blacklist."
                 : "limit".equals(actionType)
                 ? "Log in if requested, then tap the blue button to apply a real router speed cap."
+                : "dataLimit".equals(actionType)
+                ? "Log in, then apply the router-wide monthly data plan. Note: 601ZT warns at the threshold; it does not guarantee an unattended hard cutoff."
                 : "1. Log in  2. Open Connected Devices  3. Import clients or sync router traffic");
         instructions.setTextColor(Color.WHITE);
         instructions.setTextSize(14);
@@ -115,6 +127,10 @@ public class RouterAdminActivity extends Activity {
                 routerActionButton.setText("UNBLOCK " + actionMac + " ON POCKET WIFI");
                 routerActionButton.setBackgroundColor(Color.rgb(5, 150, 105));
                 routerActionButton.setOnClickListener(v -> unblockMacOnRouter());
+            } else if ("dataLimit".equals(actionType)) {
+                routerActionButton.setText("SET TOTAL PLAN: " + totalLimitMB + " MB · ALERT AT " + alertPercent + "%");
+                routerActionButton.setBackgroundColor(Color.rgb(217, 119, 6));
+                routerActionButton.setOnClickListener(v -> applyTotalDataLimit());
             } else {
                 routerActionButton.setText("APPLY " + (downloadKbps / 8) + "↓ / " + (uploadKbps / 8) + "↑ KB/s TO " + actionIp);
                 routerActionButton.setBackgroundColor(Color.rgb(37, 99, 235));
@@ -173,6 +189,20 @@ public class RouterAdminActivity extends Activity {
                 "fetch(base+totals+'&multi_data=1',{credentials:'include'}).then(function(r){return r.json();})])" +
                 ".then(function(x){WifiGuardImport.saveTraffic(JSON.stringify(x[0].station_list||[]),JSON.stringify(x[1]||{}));})" +
                 ".catch(function(e){WifiGuardImport.importError('Traffic sync failed: '+e);});})();";
+        webView.evaluateJavascript(script, null);
+    }
+
+    private void applyTotalDataLimit() {
+        if (!"dataLimit".equals(actionType)) return;
+        status.setText("Applying the router-wide monthly data plan…");
+        routerActionButton.setEnabled(false);
+        String script = "(function(){var mb='" + totalLimitMB + "',pct='" + alertPercent + "';" +
+                "function done(ok,msg){WifiGuardImport.dataLimitResult(ok,parseInt(mb),parseInt(pct),msg||'');}" +
+                "function fallback(){var p={goformId:'DATA_LIMIT_SETTING',isTest:'false',data_volume_limit_switch:'1',data_volume_limit_unit:'data',data_volume_limit_size:mb+'_1',data_volume_alert_percent:pct,data_remind_sms_switch:'0'};" +
+                "var token=(document.querySelector('[name=CSRFToken]')||{}).value;if(token)p.CSRFToken=token;" +
+                "fetch('/goform/goform_set_cmd_process',{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(p).toString()})" +
+                ".then(function(r){return r.json();}).then(function(x){done(x.result==='success'||x.result==='0',x.result==='success'||x.result==='0'?'Router saved the monthly data plan.':'Router rejected the plan: '+String(x.result));}).catch(function(e){done(false,String(e));});}" +
+                "try{if(window.require){window.require(['service'],function(service){try{service.setTrafficAlertInfo({dataLimitChecked:'1',dataLimitTypeChecked:'1',limitDataMonth:mb+'_1',alertDataReach:pct,data_remind_sms_switch:'0',data_remind_sms_number:'',data_remind_sms_content:''},function(r){done(r&&r.result==='success',r&&r.result==='success'?'Router saved the monthly data plan.':'Router rejected the plan.');},function(){done(false,'Router rejected the plan.');});}catch(e){fallback();}},function(){fallback();});}else fallback();}catch(e){fallback();}})();";
         webView.evaluateJavascript(script, null);
     }
 
@@ -360,6 +390,25 @@ public class RouterAdminActivity extends Activity {
                             "Imported " + valid.length() + " connected client(s)", Toast.LENGTH_LONG).show();
                 } catch (Exception e) {
                     status.setText("Import failed: " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void dataLimitResult(boolean ok, int limitMB, int threshold, String message) {
+            runOnUiThread(() -> {
+                if (ok) {
+                    getSharedPreferences("wifi_guard_router", MODE_PRIVATE).edit()
+                            .putInt("totalLimitMB", limitMB)
+                            .putInt("totalLimitAlertPercent", threshold)
+                            .putLong("totalLimitUpdatedAt", System.currentTimeMillis()).apply();
+                    status.setText("TOTAL DATA PLAN ACTIVE: " + limitMB + " MB — " + message);
+                    routerActionButton.setText("TOTAL DATA PLAN SAVED ON ROUTER");
+                    Toast.makeText(RouterAdminActivity.this, "Pocket WiFi saved the total data plan", Toast.LENGTH_LONG).show();
+                } else {
+                    status.setText("DATA PLAN NOT APPLIED: " + message);
+                    routerActionButton.setEnabled(true);
+                    Toast.makeText(RouterAdminActivity.this, message, Toast.LENGTH_LONG).show();
                 }
             });
         }

@@ -1,7 +1,9 @@
-import React from 'react';
-import { Download, RotateCcw, Shield, Radio, Server } from 'lucide-react';
+import React, { useState } from 'react';
+import { Download, RotateCcw, Shield, Radio, Server, Gauge } from 'lucide-react';
 
-export function SettingsPanel({ settings, systemInfo, onUpdate, onResetDemo }) {
+export function SettingsPanel({ settings, systemInfo, onUpdate, onSetTotalDataLimit, routerTraffic, onResetDemo }) {
+  const [totalLimitMB, setTotalLimitMB] = useState(settings.totalLimitMB || '');
+  const [alertPercent, setAlertPercent] = useState(settings.totalLimitAlertPercent || 90);
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-6">
@@ -153,6 +155,38 @@ export function SettingsPanel({ settings, systemInfo, onUpdate, onResetDemo }) {
             </a>
           </div>
         </div>
+
+        {onSetTotalDataLimit && (
+          <div className="pt-4 border-t border-slate-800 space-y-3">
+            <div className="flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-amber-400" />
+              <div className="text-sm font-semibold text-white">Total Pocket WiFi Data Plan</div>
+            </div>
+            <p className="text-xs text-slate-400">
+              Applies to all devices combined and is stored on the Pocket WiFi, so its counter continues while your phone is away. The 601ZT firmware shows a warning at the threshold; it may require confirmation to disconnect and is not a guaranteed unattended hard cutoff.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Total plan (MB)</label>
+                <input type="number" min="1" step="1" value={totalLimitMB} onChange={(e) => setTotalLimitMB(e.target.value)} placeholder="10240" className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-amber-500" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Warning at (%)</label>
+                <input type="number" min="1" max="100" step="1" value={alertPercent} onChange={(e) => setAlertPercent(e.target.value)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-amber-500" />
+              </div>
+            </div>
+            {routerTraffic?.totalMonthlyBytes !== null && routerTraffic?.totalMonthlyBytes !== undefined && (
+              <div className="text-xs text-slate-400">Router currently reports {(routerTraffic.totalMonthlyBytes / 1024 / 1024).toFixed(1)} MB used this month.</div>
+            )}
+            <button
+              onClick={() => onSetTotalDataLimit(totalLimitMB, alertPercent)}
+              disabled={!totalLimitMB || Number(totalLimitMB) <= 0}
+              className="w-full px-4 py-2.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-40"
+            >
+              Configure Total Plan on Pocket WiFi
+            </button>
+          </div>
+        )}
 
         <div className="pt-2 border-t border-slate-800">
           <button

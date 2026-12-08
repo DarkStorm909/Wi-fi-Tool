@@ -59,6 +59,15 @@ public class WifiScannerPlugin extends Plugin {
                 && mac.toUpperCase().matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
             intent.putExtra("action", action);
             intent.putExtra("mac", mac.toUpperCase());
+        } else if ("dataLimit".equals(action)) {
+            Integer totalLimitMB = call.getInt("totalLimitMB", 0);
+            Integer alertPercent = call.getInt("alertPercent", 90);
+            if (totalLimitMB != null && totalLimitMB > 0 && alertPercent != null
+                    && alertPercent >= 1 && alertPercent <= 100) {
+                intent.putExtra("action", "dataLimit");
+                intent.putExtra("totalLimitMB", totalLimitMB);
+                intent.putExtra("alertPercent", alertPercent);
+            }
         } else if ("limit".equals(action)) {
             String ip = call.getString("ip", "");
             Integer downloadKbps = call.getInt("downloadKbps", 0);

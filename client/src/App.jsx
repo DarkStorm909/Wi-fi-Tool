@@ -267,6 +267,19 @@ export default function App() {
     }
   };
 
+  const handleSetTotalDataLimit = async (totalLimitMB, alertPercent) => {
+    try {
+      await api.setTotalDataLimit(totalLimitMB, alertPercent);
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, totalLimitMB: Number(totalLimitMB), totalLimitAlertPercent: Number(alertPercent) },
+      }));
+      showToast('Log in if needed, then press the orange SET TOTAL PLAN button.', 'warn');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const handleClearLogs = async () => {
     const res = await api.clearLogs();
     setState((prev) => ({ ...prev, logs: res.logs }));
@@ -502,6 +515,8 @@ export default function App() {
             settings={settings}
             systemInfo={systemInfo}
             onUpdate={handleUpdateSettings}
+            onSetTotalDataLimit={handleSetTotalDataLimit}
+            routerTraffic={routerTraffic}
             onResetDemo={handleResetDemo}
           />
         )}
